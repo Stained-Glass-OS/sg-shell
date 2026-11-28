@@ -15,7 +15,7 @@ fail() { echo "FAIL  $*"; RC=1; }
 [ -x "$WINE_DIR/bin/wine" ] && [ -f "$EXE" ] || { echo "SKIP: wine-sg or $EXE missing"; exit 77; }
 T=$(mktemp -d /var/tmp/sg-volume-check.XXXXXX)
 # shellcheck disable=SC2317
-cleanup() { WINEPREFIX="$T/pfx" "$WINE_DIR/bin/wineserver" -k 2>/dev/null; rm -rf "$T"; }
+cleanup() { WINEPREFIX="$T/pfx" "$WINE_DIR/bin/wineserver" -k 2>/dev/null; sg_kill_prefix "$T/pfx"; rm -rf "$T"; }
 trap cleanup EXIT INT TERM
 export WINEPREFIX="$T/pfx" WINEDEBUG=-all WINEDLLOVERRIDES='mscoree,mshtml=;winemenubuilder.exe=d'
 unset DISPLAY
@@ -120,6 +120,36 @@ if command -v Xvfb >/dev/null && command -v "$MINGW" >/dev/null; then
     [ "$m" = "media play-pause|media next|media pause|" ] \
         && pass "the media keys no program took go to the session's player (Play/Pause, Next, Pause; not Browser Back)" \
         || fail "media keys: '$m' (want media play-pause|media next|media pause|)"
+    # --- sndvol.exe (wine-sg's system32 name hands off to sg-sndvol, App Paths): no
+    # switch opens the Volume Mixer, -f the running icon's flyout, as Windows' sndvol
+    # (mutant SNDVOL_ALWAYS_MIXER: -f opens the mixer)
+    SNDVOL="${SG_SNDVOL_EXE:-$HERE/build/sg-sndvol64.exe}"
+    if [ -f "$SNDVOL" ] && command -v xdotool >/dev/null; then
+        cp "$SNDVOL" "$T/sg-sndvol64.exe"
+        out=$(SG_SNDVOL_DUMP=1 "$WINE_DIR/bin/wine" "$T/sg-sndvol64.exe" -m 120 2>&1 | tr -d '\r' | grep '^SNDVOL')
+        [ "$out" = "SNDVOL mixer" ] && pass "sndvol -m: the Volume Mixer" || fail "sndvol -m: '$out'"
+        Xvfb -displayfd 3 -screen 0 1024x768x24 -nolisten tcp 3>"$T/display4" >/dev/null 2>&1 & XP=$!
+        i=0; while [ ! -s "$T/display4" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+        D4=":$(cat "$T/display4")"
+        echo mix > "$T/mode"
+        DISPLAY=$D4 SG_SETTINGSCTL="$T/settingsctl" "$WINE_DIR/bin/wine" "$T/sg-volume64.exe" >"$T/vol.log" 2>&1 & VP=$!
+        sleep 4
+        DISPLAY=$D4 SG_SETTINGSCTL="$T/settingsctl" timeout 20 "$WINE_DIR/bin/wine" "$T/sg-sndvol64.exe" -f 3934 >/dev/null 2>&1 & FP=$!
+        sleep 3
+        fly=$(DISPLAY=$D4 xdotool search --onlyvisible --name '^Volume$' 2>/dev/null | wc -l)
+        mixw=$(DISPLAY=$D4 xdotool search --onlyvisible --name '^Volume Mixer' 2>/dev/null | wc -l)
+        [ "$fly" -ge 1 ] && [ "$mixw" = 0 ] && pass "sndvol -f opens the icon's volume flyout" \
+            || fail "sndvol -f: flyout windows $fly, mixer windows $mixw (want >=1, 0)"
+        DISPLAY=$D4 SG_SETTINGSCTL="$T/settingsctl" "$WINE_DIR/bin/wine" "$T/sg-sndvol64.exe" >/dev/null 2>&1 & SP=$!
+        i=0; mixw=0; while [ "$mixw" = 0 ] && [ $i -lt 30 ]; do sleep 0.5; i=$((i + 1))
+            mixw=$(DISPLAY=$D4 xdotool search --onlyvisible --name '^Volume Mixer' 2>/dev/null | wc -l); done
+        [ "$mixw" -ge 1 ] && pass "sndvol (no switch) opens the Volume Mixer" || { fail "sndvol: no Volume Mixer window"; for w in $(DISPLAY=$D4 xdotool search --onlyvisible --name . 2>/dev/null); do echo "      window: $(DISPLAY=$D4 xdotool getwindowname $w)"; done; }
+        kill "$SP" "$FP" "$VP" 2>/dev/null
+        "$WINE_DIR/bin/wineserver" -k 2>/dev/null
+        kill "$XP" 2>/dev/null
+    else
+        echo "SKIP  sndvol (no $SNDVOL or xdotool)"
+    fi
 else
     echo "SKIP  flyout second-click, chime and media keys (no Xvfb or mingw)"
 fi

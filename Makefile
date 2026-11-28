@@ -140,6 +140,9 @@ build:
 	    -lshell32 -luser32 -lole32 -luuid -municode -mwindows && echo "built sg-kiosk (64-bit)"
 	@$(MINGW64) $(SG_CFLAGS) -Wno-missing-field-initializers -o $(BUILD)/sg-volume64.exe $$(sh tools/sg-verres.sh sg-volume64 $(BUILD) $(WINDRES64)) src/sg-volume.c \
 	    -lshell32 -luser32 -lgdi32 -municode -mwindows && echo "built sg-volume (64-bit)"
+	@# sndvol.exe's program (wine-sg's system32 sndvol.exe hands off to it): the mixer, -f the flyout
+	@$(MINGW64) $(SG_CFLAGS) -DSG_SNDVOL -Wno-missing-field-initializers -o $(BUILD)/sg-sndvol64.exe $$(sh tools/sg-verres.sh sg-sndvol64 $(BUILD) $(WINDRES64)) src/sg-volume.c \
+	    -lshell32 -luser32 -lgdi32 -municode -mwindows && echo "built sg-sndvol (64-bit)"
 	@# Linux programs' tray icons (sg-sni): sg-session's sg-sni-bridge feeds it
 	@$(MINGW64) $(SG_CFLAGS) -Wno-missing-field-initializers -o $(BUILD)/sg-sni64.exe $$(sh tools/sg-verres.sh sg-sni64 $(BUILD) $(WINDRES64)) src/sg-sni.c \
 	    -lshell32 -luser32 -lgdi32 -lole32 -lwindowscodecs -luuid -municode -mwindows && echo "built sg-sni (64-bit)"
@@ -553,7 +556,12 @@ test-volume: build
 	     -lshell32 -luser32 -lgdi32 -municode -mwindows || exit 1; \
 	 SG_VOLUME_EXE=$(BUILD)/sg-volume-mut.exe sh test/volume-check.sh 2>&1 | grep -q "FAIL  mixer slider on a muted program" \
 	     || { echo "volume-check: the mutant MIXER_KEEPS_MUTE was not caught"; exit 1; }; \
-	 echo "volume-check: mutant MIXER_KEEPS_MUTE caught"
+	 echo "volume-check: mutant MIXER_KEEPS_MUTE caught"; \
+	 $(MINGW64) $(SG_CFLAGS) -DSG_SNDVOL -Wno-missing-field-initializers -DSG_MUTANT_SNDVOL_ALWAYS_MIXER -o $(BUILD)/sg-sndvol-mut.exe src/sg-volume.c \
+	     -lshell32 -luser32 -lgdi32 -municode -mwindows || exit 1; \
+	 SG_SNDVOL_EXE=$(BUILD)/sg-sndvol-mut.exe sh test/volume-check.sh 2>&1 | grep -q "FAIL  sndvol -f" \
+	     || { echo "volume-check: the mutant SNDVOL_ALWAYS_MIXER was not caught"; exit 1; }; \
+	 echo "volume-check: mutant SNDVOL_ALWAYS_MIXER caught"
 
 # Media Player's transport controls (sg-media): the desktop's media controls
 # and the media keys, on a session bus of its own; two mutants.

@@ -30,6 +30,11 @@
  *   sg-volume --dump-mixer what the mixer would show (stderr); --mixer-set N V,
  *                          --mixer-mute N yes|no: what its slider and button do
  *
+ * Built with SG_SNDVOL it is sg-sndvol, what Windows' sndvol.exe is: wine-sg's
+ * system32 sndvol.exe hands off to it (App Paths, defaults/92-sg-sndvol.reg).
+ * With no switch or -m it opens the Volume Mixer, with -f the volume flyout (the
+ * running icon's, as a click on it), as sndvol does on Windows.
+ *
  * Copyright (C) 2026 Stained Glass OS contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -1146,12 +1151,53 @@ static void make_fonts(void)
     g_font_icon = make_font(20, FW_NORMAL);
 }
 
+#ifdef SG_SNDVOL
+/* sndvol's switches: -f[ N] the volume flyout, -m[ N] (or none) the mixer; N is
+ * where the caller's icon is, which our flyout does not need (it sits above the
+ * taskbar's icon) */
+static BOOL sndvol_wants_flyout(const WCHAR *cmdline)
+{
+    const WCHAR *p = cmdline;
+    while (p && *p)
+    {
+        while (*p == ' ' || *p == '\t') p++;
+        if ((*p == '-' || *p == '/') && (p[1] == 'f' || p[1] == 'F') && (!p[2] || p[2] == ' ' || (p[2] >= '0' && p[2] <= '9')))
+#ifndef SG_MUTANT_SNDVOL_ALWAYS_MIXER
+            return TRUE;
+#else
+            return FALSE;
+#endif
+        while (*p && *p != ' ' && *p != '\t') p++;
+    }
+    return FALSE;
+}
+#endif
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show)
 {
     WNDCLASSW wc = { 0 };
     MSG msg;
 
     (void)prev; (void)show;
+#ifdef SG_SNDVOL
+    {
+        BOOL fly = sndvol_wants_flyout(cmdline);
+        HWND tray = FindWindowW(L"SgVolumeTray", NULL);
+        if (GetEnvironmentVariableW(L"SG_SNDVOL_DUMP", NULL, 0))
+        {
+            fprintf(stderr, "SNDVOL %s\n", fly ? (tray ? "flyout" : "mixer-no-icon") : "mixer");
+            return 0;
+        }
+        /* the flyout belongs to the running icon; without one, the mixer */
+        if (fly && tray)
+        {
+            AllowSetForegroundWindow(ASFW_ANY);
+            PostMessageW(tray, WM_TRAY, 0, WM_LBUTTONUP);
+            return 0;
+        }
+        return mixer_main(inst);
+    }
+#endif
     if (cmdline && (wcsstr(cmdline, L"--dump-mixer") || wcsstr(cmdline, L"--mixer-")))
         return mixer_test(cmdline);
     if (cmdline && wcsstr(cmdline, L"--mixer"))

@@ -1,0 +1,11 @@
+Windows Registry Editor Version 5.00
+
+; Stained Glass OS -- sndvol.exe, the Volume Mixer (sg-sndvol). wine-sg's
+; system32 sndvol.exe hands off to what App Paths names here, with its switches:
+; none or -m the Volume Mixer, -f the volume flyout, as Windows' sndvol.
+;
+; The path is the package's install location reached through Z:. If Z: is ever
+; removed from the prefix for isolation, this must move with it.
+
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\App Paths\sndvol.exe]
+@="Z:\\usr\\libexec\\stained-glass\\shell\\sg-sndvol64.exe"

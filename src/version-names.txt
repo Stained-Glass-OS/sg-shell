@@ -35,5 +35,6 @@ sg-taskbar	Taskbar
 sg-terminal	Terminal
 sg-touchkbd	Touch Keyboard
 sg-volume	Volume
+sg-sndvol	Volume Mixer
 sg-wordpad	WordPad
 sg-zip	Compressed Folders
