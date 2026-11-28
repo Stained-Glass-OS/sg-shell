@@ -25,6 +25,7 @@
     [PG_S_POWER]        = { L"Power & sleep",                PG_S_HOME, set_build_power,     set_cmd_power }, \
     [PG_S_STORAGE]      = { L"Storage",                      PG_S_HOME, set_build_storage,   set_cmd_storage }, \
     [PG_S_MULTITASK]    = { L"Multitasking",                 PG_S_HOME, set_build_multitask, set_cmd_multitask }, \
+    [PG_S_CLIPBOARD]    = { L"Clipboard",                    PG_S_HOME, set_build_clipboard, set_cmd_clipboard }, \
     [PG_S_ABOUT]        = { L"About",                        PG_S_HOME, set_build_about,     set_cmd_about }, \
     [PG_S_ENVVARS]      = { L"Environment variables",        PG_S_HOME, set_build_envvars,   set_cmd_envvars }, \
     [PG_S_BLUETOOTH]    = { L"Bluetooth & other devices",    PG_S_HOME, set_build_bluetooth, set_cmd_bluetooth, NULL, set_timer_bluetooth }, \
@@ -109,6 +110,7 @@ void set_build_notify(void);    BOOL set_cmd_notify(int, int, HWND);
 void set_build_power(void);     BOOL set_cmd_power(int, int, HWND);
 void set_build_storage(void);   BOOL set_cmd_storage(int, int, HWND);
 void set_build_multitask(void); BOOL set_cmd_multitask(int, int, HWND);
+void set_build_clipboard(void); BOOL set_cmd_clipboard(int, int, HWND);
 void set_build_about(void);     BOOL set_cmd_about(int, int, HWND);
 void set_build_envvars(void);   BOOL set_cmd_envvars(int, int, HWND);
 void set_build_bluetooth(void); BOOL set_cmd_bluetooth(int, int, HWND); void set_timer_bluetooth(void);

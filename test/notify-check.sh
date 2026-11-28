@@ -19,7 +19,7 @@
 #     Runtimes\Missing): it asks, once a session, and Yes opens SG Store on
 #     its page (sg-store --page); a DLL the store does not offer: no question.
 #
-#   sh test/notify-check.sh        SG_WINE_DIR=<wine-sg>   (mutants SG_MUTANT_NOTIFY_NO_CLEAR, SG_MUTANT_NOTIFY_NO_ACTIVATE, SG_MUTANT_QA_NONE, SG_MUTANT_QA_NO_TOGGLE; SG_MUTANT_NO_RUNTIME_ASK, built here)
+#   sh test/notify-check.sh        SG_WINE_DIR=<wine-sg>   (mutants SG_MUTANT_QA_FOCUS_STILL, SG_MUTANT_FOCUS_NO_SUMMARY, SG_MUTANT_NOTIFY_NO_CLEAR, SG_MUTANT_NOTIFY_NO_ACTIVATE, SG_MUTANT_QA_NONE, SG_MUTANT_QA_NO_TOGGLE; SG_MUTANT_NO_RUNTIME_ASK, built here)
 set -u
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 WINE_DIR="${SG_WINE_DIR:-/opt/wine-sg}"
@@ -98,7 +98,7 @@ px=$1 py=$2
 # Project, Screen snip); Night light's tile turns it on through sg-settingsctl, in the accent
 sleep 2
 tiles=$(d | sed -n 's/^tile [0-9,]* on=[01] //p' | tr '\n' '|')
-[ "$tiles" = "Network|All settings|Night light|Bluetooth|Project|Screen snip|" ] \
+[ "$tiles" = "Network|All settings|Night light|Bluetooth|Project|Screen snip|Focus assist|" ] \
     && pass "the quick actions: $tiles" || fail "quick actions: '$tiles'"
 set -- $(d | sed -n 's/^tile \([0-9,]*\) on=0 Night light$/\1/p' | tr ',' ' ')
 if [ $# = 4 ]; then
@@ -107,7 +107,27 @@ fi
 grep -qx 'nightlight on' "$CTLLOG" && d | grep -q '^tile [0-9,]* on=1 Night light$' \
     && pass "Night light's tile turns it on (sg-settingsctl nightlight on), and shows it on" \
     || fail "Night light's tile: calls $(tr '\n' '|' < "$CTLLOG"), tile $(d | grep 'Night light')"
-[ "$(d | grep '^entry' | awk '{print $2}' | tr '\n' ' ')" = "3 2 1 0 " ] && pass "it lists them newest first" \
+# focus assist's tile (wine-sg 9024 honours it): off, Priority only, Alarms only, off; turned off, a
+# summary of what it held back (FocusHeld) and a new count
+tile_click() {
+    set -- $(d | sed -n "s/^tile \([0-9,]*\) on=[01] $1\$/\1/p" | tr ',' ' ')
+    [ $# = 4 ] && { xdotool mousemove $(( px + ($1 + $3) / 2 )) $(( py + ($2 + $4) / 2 )); sleep 0.4; xdotool click 1; sleep 1.5; }
+}
+fa() { "$WINE" reg query 'HKCU\Software\Stained Glass\Notifications' /v "$1" 2>/dev/null | tr -d '\r' | awk -v n="$1" '$1 == n { print $3 }'; }
+tile_click 'Focus assist'
+[ "$(fa FocusAssist)" = 0x1 ] && d | grep -q '^tile [0-9,]* on=1 Priority only$' && pass "focus assist's tile: Priority only (FocusAssist 1), in the accent" \
+    || fail "focus tile 1: FocusAssist '$(fa FocusAssist)', $(d | grep -E 'Focus|Priority|Alarms')"
+tile_click 'Priority only'
+[ "$(fa FocusAssist)" = 0x2 ] && d | grep -q '^tile [0-9,]* on=1 Alarms only$' && pass "...then Alarms only (2)" \
+    || fail "focus tile 2: FocusAssist '$(fa FocusAssist)', $(d | grep -E 'Focus|Priority|Alarms')"
+"$WINE" reg add 'HKCU\Software\Stained Glass\Notifications' /v FocusHeld /t REG_DWORD /d 3 /f >/dev/null 2>&1; sleep 1
+tile_click 'Alarms only'
+sleep 1
+[ "$(fa FocusAssist)" = 0x0 ] && d | grep -q '^tile [0-9,]* on=0 Focus assist$' && [ "$(val focus | cut -d' ' -f2)" = summary=3 ] && [ "$(fa FocusHeld)" = 0x0 ] \
+    && pass "...then off: a summary of the 3 held back, and the count starts again" \
+    || fail "focus off: FocusAssist '$(fa FocusAssist)', focus line '$(val focus)', FocusHeld '$(fa FocusHeld)'"
+# (the summary is in the centre too, newest, as Windows keeps it)
+[ "$(d | grep '^entry' | awk '{print $2}' | tr '\n' ' ')" = "4 3 2 1 0 " ] && pass "it lists them newest first" \
     || fail "order: $(d | grep '^entry' | awk '{print $2}' | tr '\n' ' ')"
 [ "$(val unread)" = 0 ] && pass "opening it marks them seen" || fail "unread after opening: $(val unread)"
 
@@ -118,7 +138,7 @@ if [ $# = 4 ]; then
     xdotool mousemove $(( cx - 30 )) "$cy"; sleep 0.4; xdotool mousemove "$cx" "$cy"; sleep 0.4; xdotool click 1; sleep 1.2
 fi
 hist=$("$WINE" reg query 'HKCU\Software\Stained Glass\Notifications\History' 2>/dev/null | tr -d '\r')
-[ "$(val count)" = 3 ] && ! printf '%s\n' "$hist" | grep -q '\\00000001$' \
+[ "$(val count)" = 4 ] && ! printf '%s\n' "$hist" | grep -q '\\00000001$' \
     && pass "a notification's x dismisses it, from the history too" || fail "dismiss: count $(val count); $(printf '%s\n' "$hist" | grep -c '\\0000')"
 
 set -- $(val clear | tr ',' ' ')

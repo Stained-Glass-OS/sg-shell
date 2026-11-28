@@ -1,0 +1,17 @@
+Windows Registry Editor Version 5.00
+
+; Stained Glass OS -- clipboard history (sg-clipboard, Win+V). It starts at
+; sign-in from the machine's Run key and keeps what the person copies only
+; while they have turned history on (Settings > System > Clipboard; off until
+; then, as on Windows); otherwise it exits at once. explorer's Win+V runs
+; ShellExecute("sg-clipboard.exe", "/toggle") and Settings runs it to start
+; and to clear, finding it here.
+;
+; The path is the package's install location reached through Z:. If Z: is ever
+; removed from the prefix for isolation, this must move with it.
+
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Run]
+"ClipboardHistory"="Z:\\usr\\libexec\\stained-glass\\shell\\sg-clipboard64.exe /background"
+
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\App Paths\sg-clipboard.exe]
+@="Z:\\usr\\libexec\\stained-glass\\shell\\sg-clipboard64.exe"

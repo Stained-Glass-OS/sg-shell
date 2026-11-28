@@ -59,6 +59,7 @@
 #define MISSING_KEY  L"Software\\Stained Glass\\Runtimes\\Missing"
 #define RUNTIMES_KEY L"Software\\Stained Glass\\Store\\Runtimes"
 #define WM_MISSING (WM_APP + 3)
+#define WM_FOCUS (WM_APP + 5)
 static void ask_missing(void);
 static DWORD WINAPI watch_missing(void *arg);
 
@@ -260,6 +261,11 @@ static HICON make_icon(int size, int fresh)
     return icon;
 }
 
+static DWORD focus_level(void);
+static DWORD g_summary;
+static void focus_changed(void);
+static const WCHAR *const focus_names[3];
+
 static void tray_update(BOOL add)
 {
     HICON old = g_nid.hIcon;
@@ -276,6 +282,12 @@ static void tray_update(BOOL add)
     if (n == 1) lstrcpyW(g_nid.szTip, L"1 new notification");
     else if (n) _snwprintf(g_nid.szTip, ARRAYSIZE(g_nid.szTip), L"%d new notifications", n);
     else lstrcpyW(g_nid.szTip, L"No new notifications");
+    if (focus_level())
+    {
+        WCHAR more[64];
+        _snwprintf(more, ARRAYSIZE(more), L"\nFocus assist: %ls", focus_names[focus_level()]);
+        lstrcatW(g_nid.szTip, more);
+    }
     Shell_NotifyIconW(add ? NIM_ADD : NIM_MODIFY, &g_nid);
     if (old) DestroyIcon(old);
 }
@@ -339,9 +351,26 @@ static void activate_entry(const struct entry *e)
  * power on|off), read on a thread when the panel opens; the others open what
  * Windows' open: the network flyout, Settings, the Project pane, screen
  * snipping. */
-enum { QA_NETWORK, QA_SETTINGS, QA_NIGHT, QA_BLUETOOTH, QA_PROJECT, QA_SNIP, QA_COUNT };
+enum { QA_NETWORK, QA_SETTINGS, QA_NIGHT, QA_BLUETOOTH, QA_PROJECT, QA_SNIP, QA_FOCUS, QA_COUNT };
 static const WCHAR *const qa_names[QA_COUNT] = { L"Network", L"All settings", L"Night light", L"Bluetooth",
-                                                 L"Project", L"Screen snip" };
+                                                 L"Project", L"Screen snip", L"Focus assist" };
+/* focus assist (wine-sg 9024 honours it): FocusAssist 0 off, 1 priority only, 2 alarms only; its tile
+ * goes round them, as Windows 10's, and is named for the one in force */
+static const WCHAR *const focus_names[3] = { L"Focus assist", L"Priority only", L"Alarms only" };
+static DWORD focus_level(void)
+{
+    DWORD v = 0, size = sizeof(v);
+    if (RegGetValueW(HKEY_CURRENT_USER, NOTIFY_KEY, L"FocusAssist", RRF_RT_REG_DWORD, NULL, &v, &size)) return 0;
+    return v % 3;
+}
+static void reg_put_dword(const WCHAR *name, DWORD v)
+{
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, NOTIFY_KEY, 0, NULL, 0, KEY_SET_VALUE, NULL, &k, NULL)) return;
+    RegSetValueExW(k, name, 0, REG_DWORD, (BYTE *)&v, sizeof(v));
+    RegCloseKey(k);
+}
+static const WCHAR *qa_name(int i) { return i == QA_FOCUS ? focus_names[focus_level()] : qa_names[i]; }
 static RECT g_qa[QA_COUNT];
 static int g_qa_hot = -1, g_qa_top;
 static volatile LONG g_night = -1, g_bt = -1;   /* -1: not on this computer (or not known yet), 0 off, 1 on */
@@ -417,6 +446,7 @@ static int qa_on(int i)
 {
     if (i == QA_NIGHT) return g_night == 1;
     if (i == QA_BLUETOOTH) return g_bt == 1;
+    if (i == QA_FOCUS) return focus_level() != 0;
     return 0;
 }
 
@@ -447,6 +477,7 @@ static void qa_glyph(HDC dc, int i, int x, int y, int sz, COLORREF col, COLORREF
             sg_line(dc, x0, y0, x1, y1);
         }
         break;
+    case QA_FOCUS:     /* focus assist: a crescent moon too, as Windows draws it */
     case QA_NIGHT:     /* a crescent moon: the moon, less a disc of the tile's colour */
     {
         HBRUSH fg = CreateSolidBrush(col), bk = CreateSolidBrush(back);
@@ -532,7 +563,7 @@ static void qa_paint(HDC dc, int w, int h, COLORREF bg, COLORREF card, COLORREF 
                  on ? accent : i == g_qa_hot ? card_hot : card);
         SetTextColor(dc, on ? RGB(0xFF, 0xFF, 0xFF) : text);
         SetRect(&t, g_qa[i].left + U(10), g_qa[i].bottom - U(24), g_qa[i].right - U(4), g_qa[i].bottom - U(4));
-        DrawTextW(dc, qa_names[i], -1, &t, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+        DrawTextW(dc, qa_name(i), -1, &t, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
 }
 
@@ -572,6 +603,13 @@ static void qa_click(int i)
         CloseHandle(CreateThread(NULL, 0, qa_toggle_thread, (void *)(INT_PTR)(i | (on << 8)), 0, NULL));
         return;
     }
+    case QA_FOCUS:
+        /* off, priority only, alarms only, off: at once on the tile */
+#ifndef SG_MUTANT_QA_FOCUS_STILL
+        reg_put_dword(L"FocusAssist", (focus_level() + 1) % 3);
+#endif
+        InvalidateRect(g_fly, NULL, FALSE);
+        return;
     case QA_NETWORK:
         show_panel(FALSE);
         AllowSetForegroundWindow(ASFW_ANY);
@@ -607,11 +645,12 @@ static void dump(void)
     fprintf(f, "visible=%d\nrect=%ld,%ld,%ld,%ld\ncount=%d\nunread=%d\n", IsWindowVisible(g_fly), wr.left, wr.top,
             wr.right, wr.bottom, g_count, unread());
     fprintf(f, "clear=%ld,%ld,%ld,%ld\n", g_clear_rect.left, g_clear_rect.top, g_clear_rect.right, g_clear_rect.bottom);
+    fprintf(f, "focus=%lu summary=%lu\n", (unsigned long)focus_level(), (unsigned long)g_summary);
     if (g_activated != (DWORD)-1) fprintf(f, "activated=%lu hr=%08lx\n", (unsigned long)g_activated, (unsigned long)g_activated_hr);
     for (i = 0; i < QA_COUNT; i++)
         if (!IsRectEmpty(&g_qa[i]))
         {
-            WideCharToMultiByte(CP_UTF8, 0, qa_names[i], -1, a, sizeof(a), NULL, NULL);
+            WideCharToMultiByte(CP_UTF8, 0, qa_name(i), -1, a, sizeof(a), NULL, NULL);
             fprintf(f, "tile %ld,%ld,%ld,%ld on=%d %s\n", g_qa[i].left, g_qa[i].top, g_qa[i].right, g_qa[i].bottom, qa_on(i), a);
         }
     for (i = 0; i < g_count; i++)
@@ -922,6 +961,9 @@ static LRESULT CALLBACK tray_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_TOGGLE:
         show_panel(!IsWindowVisible(g_fly));
         return 0;
+    case WM_FOCUS:
+        focus_changed();
+        return 0;
     case WM_MISSING:
         ask_missing();
         return 0;
@@ -956,6 +998,52 @@ static LRESULT CALLBACK tray_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+/* --- focus assist: when it ends, what it held back ------------------------------------
+ * Toasts and balloons focus assist held back went to the centre (wine-sg 9024 counts them in FocusHeld);
+ * when it is turned off, Windows says how many there were ("Focus assist summary"). */
+static DWORD WINAPI watch_focus(void *arg)
+{
+    HKEY key;
+    HANDLE ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+    (void)arg;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, NOTIFY_KEY, 0, NULL, 0, KEY_READ | KEY_NOTIFY, NULL, &key, NULL)) return 0;
+    for (;;)
+    {
+        if (RegNotifyChangeKeyValue(key, FALSE, REG_NOTIFY_CHANGE_LAST_SET, ev, TRUE)) break;
+        WaitForSingleObject(ev, INFINITE);
+        PostMessageW(g_tray, WM_FOCUS, 0, 0);
+    }
+    RegCloseKey(key);
+    return 0;
+}
+
+static DWORD g_summary;   /* the gate: how many the last summary told of */
+static void focus_changed(void)
+{
+    static DWORD was = (DWORD)-1;
+    DWORD now = focus_level(), held = 0, size = sizeof(held);
+    if (was == (DWORD)-1) was = now;
+    if (now == was) return;
+    RegGetValueW(HKEY_CURRENT_USER, NOTIFY_KEY, L"FocusHeld", RRF_RT_REG_DWORD, NULL, &held, &size);
+    if (!now && held)
+    {
+        NOTIFYICONDATAW n = g_nid;
+        n.uFlags = NIF_INFO;
+        lstrcpyW(n.szInfoTitle, L"Focus assist summary");
+        if (held == 1) lstrcpyW(n.szInfo, L"While focus assist was on, you got 1 notification. They're in the notification centre.");
+        else _snwprintf(n.szInfo, ARRAYSIZE(n.szInfo), L"While focus assist was on, you got %lu notifications. They're in the notification centre.",
+                        (unsigned long)held);
+        n.dwInfoFlags = NIIF_INFO;
+#ifndef SG_MUTANT_FOCUS_NO_SUMMARY
+        if (Shell_NotifyIconW(NIM_MODIFY, &n)) g_summary = held;
+#endif
+    }
+    if (held) reg_put_dword(L"FocusHeld", 0);   /* a new count for the next time */
+    was = now;
+    tray_update(FALSE);
+    if (g_fly && IsWindowVisible(g_fly)) InvalidateRect(g_fly, NULL, FALSE);
 }
 
 /* --- runtimes a program needs ------------------------------------------------------ */
@@ -1104,6 +1192,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show)
                             0, 0, U(396), 400, g_tray, NULL, inst, NULL);
     tray_update(TRUE);
     CloseHandle(CreateThread(NULL, 0, watch_missing, NULL, 0, NULL));
+    focus_changed();
+    CloseHandle(CreateThread(NULL, 0, watch_focus, NULL, 0, NULL));
     if (cmdline && wcsstr(cmdline, L"/toggle")) show_panel(TRUE);
     while (GetMessageW(&msg, NULL, 0, 0))
     {

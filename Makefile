@@ -154,6 +154,9 @@ build:
 	@python3 src/emoji/gen-emoji.py /usr/share/unicode/emoji/emoji-test.txt $(BUILD)/emoji-data.h >/dev/null
 	@$(MINGW64) $(SG_CFLAGS) -Wno-missing-field-initializers -I $(BUILD) -o $(BUILD)/sg-emoji64.exe $$(sh tools/sg-verres.sh sg-emoji64 $(BUILD) $(WINDRES64)) src/sg-emoji.c \
 	    -ld2d1 -ldwrite -lole32 -luuid -luser32 -ladvapi32 && echo "built sg-emoji (64-bit)"
+	@# clipboard history (Win+V)
+	@$(MINGW64) $(SG_CFLAGS) -Wno-missing-field-initializers -o $(BUILD)/sg-clipboard64.exe $$(sh tools/sg-verres.sh sg-clipboard64 $(BUILD) $(WINDRES64)) src/sg-clipboard.c \
+	    -luser32 -lgdi32 -ladvapi32 -lshell32 && echo "built sg-clipboard (64-bit)"
 	@python3 src/zip/gen-icon.py $(BUILD)/sg-zip.ico
 	@$(WINDRES64) -I src/zip -I $(BUILD) src/zip/sg-zip.rc -O coff -o $(BUILD)/sg-zip-res64.o
 	@$(MINGW64) $(SG_CFLAGS) -Wno-missing-field-initializers -o $(BUILD)/sg-zip64.exe $$(sh tools/sg-verres.sh sg-zip64 $(BUILD) $(WINDRES64)) $(ZIP_SRC) $(BUILD)/sg-zip-res64.o $(ZIP_LIBS) \
@@ -311,7 +314,11 @@ test-rotation: build
 	sh test/rotation-check.sh
 
 # The Project pane, Win+P (ms-settings-displays-topology:projection; test/project-check.sh).
-.PHONY: test-project
+.PHONY: test-project test-clipboard
+# Clipboard history, Win+V (sg-clipboard, Settings > System > Clipboard; test/clipboard-check.sh).
+test-clipboard: build
+	sh test/clipboard-check.sh
+
 test-project: build
 	sh test/project-check.sh
 
@@ -484,6 +491,7 @@ test: build
 	@sh test/metered-toggle-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/dictate-linux-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/emoji-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
+	@sh test/clipboard-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/timezone-auto-test.sh
 	@sh test/location-check.sh
 	@sh test/control-check.sh

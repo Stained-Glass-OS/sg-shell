@@ -6,6 +6,7 @@ sg-battery	Battery
 sg-calc	Calculator
 sg-calendar	Calendar
 sg-charmap	Character Map
+sg-clipboard	Clipboard History
 sg-clock	Alarms & Clock
 sg-defender-notice	SG Defender
 sg-dictate	Voice Typing

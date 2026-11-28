@@ -1,3 +1,30 @@
+sg-shell (0.1.0-343) unstable; urgency=medium
+
+  * shellfix2 (ledger i0756): clipboard history, Win+V, as Windows 10/11
+    have it -- sg-clipboard (new). Off until turned on (Settings > System >
+    Clipboard, new page; EnableClipboardHistory; policy
+    AllowClipboardHistory). On, it runs from sign-in (Run key,
+    defaults/92-sg-clipboard.reg) and keeps the last 25 things copied
+    (text, HTML, pictures, up to 4 MB), never what a program marks not for
+    history. Win+V (wine-sg 9023) opens the panel at the text cursor
+    without taking the focus: a click or Up/Down and Enter pastes into the
+    program in front, "..." has Delete, Pin and Clear all, Esc or a click
+    elsewhere closes it; off, it offers "Turn on". Private: kept in the
+    process (gone at sign-out), pinned items in an owner-only file (0600),
+    never synced. Settings' Clear clears it and the clipboard.
+    test/clipboard-check.sh (new, make test-clipboard): 26 checks; mutants
+    SG_MUTANT_CLIP_ALWAYS_ON, _NO_EXCLUDE, _WORLD_READABLE,
+    SG_MUTANT_CLIP_SETTINGS_NO_START.
+  * shellfix2 (ledger i0758): the notification centre's Focus assist tile
+    (Focus assist / Priority only / Alarms only, in the accent while on),
+    as Windows 10's; when focus assist ends, a "Focus assist summary" of
+    how many it held back (wine-sg 9024 holds toasts and balloons back and
+    counts them). The tray icon's tooltip says when it is on.
+    test/notify-check.sh +3; mutants SG_MUTANT_QA_FOCUS_STILL,
+    SG_MUTANT_FOCUS_NO_SUMMARY.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Sat, 28 Nov 2026 15:20:18 -0800
+
 sg-shell (0.1.0-342) unstable; urgency=medium
 
   * sndvol.exe opens the Volume Mixer, as Windows' sndvol (media3, ledger

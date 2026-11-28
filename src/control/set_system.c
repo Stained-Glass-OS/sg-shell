@@ -1857,6 +1857,58 @@ BOOL set_cmd_multitask(int id, int code, HWND ctl)
     return FALSE;
 }
 
+/* ---- Clipboard ------------------------------------------------------------------------------- */
+/* Clipboard history (sg-shell's sg-clipboard, Win+V): off until turned on, as on Windows
+ * (HKCU\Software\Microsoft\Clipboard, EnableClipboardHistory); the machine's policy
+ * AllowClipboardHistory = 0 turns it off for everyone. It never leaves this computer: there is no sync. */
+static const WCHAR CLIPKEY[] = L"Software\\Microsoft\\Clipboard";
+enum { CMD_CLIPHIST = CMD_PAGE_FIRST + 1, CMD_CLIPCLEAR };
+
+static BOOL clip_policy_off(void)
+{
+    return reg_dword(HKEY_LOCAL_MACHINE, L"Software\\Policies\\Microsoft\\Windows\\System", L"AllowClipboardHistory", 1) == 0;
+}
+
+void set_build_clipboard(void)
+{
+    BOOL off = clip_policy_off();
+    HWND t;
+    int y = st_title(L"Clipboard");
+    y = st_head(y, L"Clipboard history");
+    y = st_para(y, L"Save multiple items to the clipboard to use later. Press the Start key + V to view your clipboard history and paste from it.");
+    t = st_toggle(&y, L"Clipboard history", !off && reg_dword(HKEY_CURRENT_USER, CLIPKEY, L"EnableClipboardHistory", 0) != 0, CMD_CLIPHIST);
+    if (off) {
+        EnableWindow(t, FALSE);
+        y = st_para(y, L"Some of these settings are managed by your organization.");
+    }
+    y = st_para(y, L"What you copy stays on this device: clipboard history is never sent anywhere, other people who use this PC "
+                   L"never see it, and it is cleared when you sign out, except the items you pin.");
+    y += S(8);
+    y = st_head(y, L"Clear clipboard data");
+    y = st_para(y, L"Clear everything (except pinned items) on this device.");
+    st_button(&y, L"Clear", CMD_CLIPCLEAR);
+}
+
+BOOL set_cmd_clipboard(int id, int code, HWND ctl)
+{
+    (void)code;
+    switch (id) {
+    case CMD_CLIPHIST:
+        if (clip_policy_off()) return TRUE;
+        reg_set_dword(HKEY_CURRENT_USER, CLIPKEY, L"EnableClipboardHistory", st_checked(ctl));
+        /* on: it starts keeping now, not at the next sign-in; off: the running one sees the setting and stops */
+#ifndef SG_MUTANT_CLIP_SETTINGS_NO_START
+        if (st_checked(ctl)) ShellExecuteW(NULL, NULL, L"sg-clipboard.exe", L"/background", NULL, SW_HIDE);
+#endif
+        return TRUE;
+    case CMD_CLIPCLEAR:
+        ShellExecuteW(NULL, NULL, L"sg-clipboard.exe", L"/clear", NULL, SW_HIDE);
+        st_status(L"Cleared");
+        return TRUE;
+    }
+    return FALSE;
+}
+
 /* ---- About ------------------------------------------------------------------------------------ */
 enum { CMD_RENAME = SHIELD_ID(CMD_PAGE_FIRST + 1), CMD_RENAME_ADV = SHIELD_ID(CMD_PAGE_FIRST + 2), CMD_COPY = CMD_PAGE_FIRST + 3,
        CMD_COPY2 = CMD_PAGE_FIRST + 4 , CMD_ENVVARS_PAGE = CMD_PAGE_FIRST + 10, CMD_ENVVARS_OPEN = CMD_PAGE_FIRST + 11};

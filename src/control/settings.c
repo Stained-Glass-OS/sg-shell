@@ -40,7 +40,7 @@ static enum page_id g_status_page = PG_COUNT;
 struct category { const WCHAR *name, *sub; int icon; enum page_id pages[12]; const WCHAR *keywords; };
 static const struct category CATS[] = {
     { L"System", L"Display, sound, notifications, power", IC_G_SYSTEM,
-      { PG_S_DISPLAY, PG_S_SOUND, PG_S_NOTIFY, PG_S_POWER, PG_S_STORAGE, PG_S_MULTITASK, PG_S_ABOUT, PG_S_ENVVARS, PG_COUNT } },
+      { PG_S_DISPLAY, PG_S_SOUND, PG_S_NOTIFY, PG_S_POWER, PG_S_STORAGE, PG_S_MULTITASK, PG_S_CLIPBOARD, PG_S_ABOUT, PG_S_ENVVARS, PG_COUNT } },
     { L"Devices", L"Bluetooth, printers, mouse", IC_G_DEVICES,
       { PG_S_BLUETOOTH, PG_S_PRINTERS, PG_S_MOUSE, PG_S_TOUCHPAD, PG_S_TYPING, PG_S_AUTOPLAY, PG_COUNT } },
     { L"Network & Internet", L"Wi-Fi, Ethernet, proxy, firewall", IC_G_NETWORK,
@@ -70,6 +70,7 @@ static const struct { enum page_id page; const WCHAR *words; } KEYWORDS[] = {
     { PG_S_POWER, L"sleep screen timeout battery suspend" },
     { PG_S_STORAGE, L"disk space drive free temporary files cleanup" },
     { PG_S_MULTITASK, L"snap windows alt tab virtual desktops" },
+    { PG_S_CLIPBOARD, L"clipboard history copy paste pin clear win+v" },
     { PG_S_ABOUT, L"pc name rename computer device specifications version edition processor ram" },
     { PG_S_ENVVARS, L"environment variables path pathext variable system properties advanced system settings edit the system environment variables" },
     { PG_S_BLUETOOTH, L"devices pair wireless headset" },
@@ -140,7 +141,7 @@ static const struct { const WCHAR *uri; enum page_id page; } URIS[] = {
     { L"notifications", PG_S_NOTIFY }, { L"quiethours", PG_S_NOTIFY }, { L"quietmomentshome", PG_S_NOTIFY },
     { L"powersleep", PG_S_POWER }, { L"batterysaver", PG_S_POWER }, { L"batterysaver-settings", PG_S_POWER },
     { L"storagesense", PG_S_STORAGE }, { L"storagepolicies", PG_S_STORAGE }, { L"savelocations", PG_S_STORAGE },
-    { L"multitasking", PG_S_MULTITASK }, { L"clipboard", PG_S_MULTITASK },
+    { L"multitasking", PG_S_MULTITASK }, { L"clipboard", PG_S_CLIPBOARD },
     { L"about", PG_S_ABOUT }, { L"deviceencryption", PG_S_ABOUT },
     { L"devices", PG_S_BLUETOOTH }, { L"bluetooth", PG_S_BLUETOOTH }, { L"connecteddevices", PG_S_BLUETOOTH },
     { L"printers", PG_S_PRINTERS }, { L"usb", PG_S_BLUETOOTH }, { L"autoplay", PG_S_AUTOPLAY },
