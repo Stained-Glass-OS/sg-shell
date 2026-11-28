@@ -10,7 +10,7 @@
 #
 # Needs wine-sg, Xvfb, xdotool; skips (77) without. SG_SETTINGS_EXE runs
 # another build (the mutation tests: SG_MUTANT_UPD_TICK_MEMORY,
-# SG_MUTANT_UPD_NO_PROBLEMS).
+# SG_MUTANT_UPD_NO_PROBLEMS, SG_MUTANT_UPD_NO_METERED).
 set -u
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 WINE_DIR="${SG_WINE_DIR:-/opt/wine-sg}"
@@ -77,5 +77,30 @@ SG_SETTINGSCTL="$T/ctl2" SG_SETTINGS_DUMP=$(wine winepath -w "$T/dump.txt" | tr 
 i=0; while [ $i -lt 60 ] && ! grep -q ": Check for updates" "$T/dump.txt" 2>/dev/null; do sleep 0.5; i=$((i + 1)); done
 tr -d '\r' < "$T/dump.txt" | grep -q "Updates from packages.mozilla.org could not be checked: its signing key has expired" \
     && pass "a source with an expired key is named on the page, the rest go on" || fail "the problem source is not shown"
+# (vpn2) A metered network: the check found updates and left them waiting, as Windows Update
+# does; the page says so and its Download button asks for them (sg-settingsctl updates download).
+WINEPREFIX="$T/pfx" wineserver -k 2>/dev/null; sleep 1
+cat > "$T/ctl3" <<EOS
+#!/bin/sh
+out=""; args=""
+while [ \$# -gt 0 ]; do case "\$1" in --out) out="\$2"; shift 2 ;; *) args="\$args \$1"; shift ;; esac; done
+echo "\${args# }" >> "$T/ctl3.log"
+case "\${args# }" in
+"updates download") printf 'OK\\n' ;;
+*) printf 'UPDATE libfoo1\\t1.0\\t1.1\\nDOWNLOADING no\\nMETERED yes\\nSTAGED no\\nOK\\n' ;;
+esac > "\$out.part"; mv "\$out.part" "\$out"
+EOS
+chmod +x "$T/ctl3"; rm -f "$T/dump.txt" "$T/ctl3.log"
+SG_SETTINGSCTL="$T/ctl3" SG_SETTINGS_DUMP=$(wine winepath -w "$T/dump.txt" | tr -d '\r') wine "$EXE" ms-settings:windowsupdate >/dev/null 2>&1 &
+i=0; while [ $i -lt 60 ] && ! grep -q ": Download$" "$T/dump.txt" 2>/dev/null; do sleep 0.5; i=$((i + 1)); done
+tr -d '\r' < "$T/dump.txt" | grep -q "connected to a network that isn't metered" \
+    && pass "a metered network: the page says the updates wait for one that isn't" || fail "no metered message on the page"
+at=$(tr -d '\r' < "$T/dump.txt" | sed -n 's/.* at=\([0-9]*\),\([0-9]*\): Download$/\1 \2/p' | head -1)
+if [ -n "$at" ]; then
+    # shellcheck disable=SC2086  # x y
+    xdotool mousemove $at click 1; sleep 3
+fi
+grep -qx "updates download" "$T/ctl3.log" 2>/dev/null && pass "...and its Download button asks for them anyway" \
+    || fail "Download did not ask sg-settingsctl (log: $(tr '\n' '|' < "$T/ctl3.log" 2>/dev/null))"
 [ "$RC" = 0 ] && echo "RESULT: PASS" || echo "RESULT: FAIL"
 exit "$RC"

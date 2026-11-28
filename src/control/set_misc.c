@@ -381,7 +381,7 @@ BOOL set_cmd_privacy(int id, int code, HWND ctl)
 /* ---- Windows Update ------------------------------------------------------------------------------ */
 /* Check for updates needs no administrator (sg-settingsctl updates check); changing the sources does */
 enum { CMD_CHECK = CMD_PAGE_FIRST + 1, CMD_RESTART = CMD_PAGE_FIRST + 2, CMD_REFRESH = CMD_PAGE_FIRST + 3,
-       CMD_SOURCES = SHIELD_ID(CMD_PAGE_FIRST + 4) };
+       CMD_SOURCES = SHIELD_ID(CMD_PAGE_FIRST + 4), CMD_DOWNLOAD_METERED = CMD_PAGE_FIRST + 5 };
 
 /* "12.5 MB", "830 KB" */
 static void fmt_bytes(double b, WCHAR *out, int cch)
@@ -430,7 +430,7 @@ void set_build_update(void)
     struct ufacts u;
     struct hentry h[8];
     WCHAR line[400], err[256] = L"";
-    BOOL ok = TRUE, staged = FALSE, downloading = FALSE;
+    BOOL ok = TRUE, staged = FALSE, downloading = FALSE, metered = FALSE;
     char *ans, *prog = NULL, buf[512];
     const char *pos = NULL;
     double all = 0, here = 0;
@@ -448,6 +448,10 @@ void set_build_update(void)
     if (!prog) prog = ans;              /* a full answer carries the progress too */
     if (prog && ctl_line(prog, "STAGED", NULL, buf, sizeof(buf))) staged = !strcmp(buf, "yes");
     if (prog && ctl_line(prog, "DOWNLOADING", NULL, buf, sizeof(buf))) downloading = !strcmp(buf, "yes");
+    /* (vpn2) the last check found the network metered: the updates wait, as Windows Update's */
+#ifndef SG_MUTANT_UPD_NO_METERED
+    if (prog && ctl_line(prog, "METERED", NULL, buf, sizeof(buf))) metered = !strcmp(buf, "yes");
+#endif
     staged = staged || u.pending;
     while (ans && ctl_line(ans, "UPDATE", &pos, buf, sizeof(buf))) {
         WCHAR pkg[128];
@@ -463,6 +467,11 @@ void set_build_update(void)
         if (all > 0) _snwprintf(line, ARRAYSIZE(line), L"%ls of %ls (%d%%)", a, b, (int)(here * 100 / all));
         else lstrcpyW(line, L"Preparing the download");
         y = st_card(y, IC_G_UPDATE, L"Downloading updates", line);
+    } else if (n && metered) {
+        _snwprintf(line, ARRAYSIZE(line), L"%d update%ls available. They download as soon as you're connected to a network "
+                   L"that isn't metered, or you can download them now using this connection (charges may apply).",
+                   n, n == 1 ? L" is" : L"s are");
+        y = st_card(y, IC_G_UPDATE, L"Updates available", line);
     } else if (n) {
         /* found, not downloaded yet: a restart now installs nothing (David,
          * 2026-10-07: "it says it has 8 updates but rebooting does not
@@ -491,7 +500,8 @@ void set_build_update(void)
     pos = NULL;
     y += S(4);
     if (staged) st_button(&y, L"Restart now", CMD_RESTART);
-    if (!downloading) st_button(&y, (n && !staged) ? L"Download now" : L"Check for updates", CMD_CHECK);
+    if (!downloading && n && !staged && metered) st_button(&y, L"Download", CMD_DOWNLOAD_METERED);
+    else if (!downloading) st_button(&y, (n && !staged) ? L"Download now" : L"Check for updates", CMD_CHECK);
     st_button(&y, L"Advanced options", CMD_SOURCES);
     if (n) {
         y = st_head(y, staged ? L"Ready to install" : L"Available updates");
@@ -580,6 +590,17 @@ BOOL set_cmd_update(int id, int code, HWND ctl)
             ExitWindowsEx(EWX_REBOOT, SHTDN_REASON_MAJOR_OPERATINGSYSTEM | SHTDN_REASON_FLAG_PLANNED);
         return TRUE;
     case CMD_REFRESH: refresh_page(); return TRUE;
+    case CMD_DOWNLOAD_METERED:
+    {
+        /* the person asks for the download on a metered network (sg-update-download) */
+        WCHAR err[256] = L"";
+        BOOL ok = FALSE;
+        free(ctl_run(L"updates download", &ok, err, ARRAYSIZE(err), 30000));
+        if (!ok) st_status(err[0] ? err : L"The download could not be started.");
+        g_upd_watch = 20;
+        refresh_page();
+        return TRUE;
+    }
     }
     return FALSE;
 }

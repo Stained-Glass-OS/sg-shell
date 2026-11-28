@@ -11,7 +11,28 @@
 #include "settings.h"
 #include <wininet.h>
 
-enum { CMD_ADAPTERS = CMD_PAGE_FIRST + 1, CMD_SHARING, CMD_FLYOUT, CMD_PROPS_FIRST = CMD_PAGE_FIRST + 50 };
+enum { CMD_ADAPTERS = CMD_PAGE_FIRST + 1, CMD_SHARING, CMD_FLYOUT, CMD_METERED_FIRST = CMD_PAGE_FIRST + 20,
+       CMD_PROPS_FIRST = CMD_PAGE_FIRST + 50 };
+
+/* "Set as metered connection" (vpn2): the network's, as Windows' Settings sets it for anyone
+ * signed in -- NetworkManager's connection.metered, through sg-settingsctl and sg-netctl. The
+ * adapters the page shows a switch for, by their name. */
+static WCHAR g_metered_dev[16][128];
+
+/* the person's setting for the adapter's network: 1 metered, 0 not, -1 not known (no network) */
+static int metered_setting(const WCHAR *dev)
+{
+    WCHAR args[200];
+    BOOL ok = FALSE;
+    char *ans, buf[64];
+    int ret = -1;
+    _snwprintf(args, ARRAYSIZE(args), L"network metered %ls", dev);
+    args[ARRAYSIZE(args) - 1] = 0;
+    if ((ans = ctl_run(args, &ok, NULL, 0, 30000)) && ok && ctl_line(ans, "METERED-SET", NULL, buf, sizeof(buf)))
+        ret = !strcmp(buf, "yes");
+    free(ans);
+    return ret;
+}
 
 static BOOL run_shell(const WCHAR *exe, const WCHAR *args)
 {
@@ -68,6 +89,21 @@ static void build_type(const WCHAR *title, const WCHAR *type)
     for (i = 0; i < n; i++) {
         if (lstrcmpW(ad[i].type, type)) continue;
         y = adapter_card(y, &ad[i]);
+        if (ad[i].up && i < (int)ARRAYSIZE(g_metered_dev)) {
+#ifndef SG_MUTANT_NET_NO_METERED
+            int m = metered_setting(ad[i].name);
+#else
+            int m = -1;
+#endif
+            if (m >= 0) {
+                lstrcpynW(g_metered_dev[i], ad[i].name, ARRAYSIZE(g_metered_dev[i]));
+                y = st_head(y, L"Metered connection");
+                y = st_para(y, L"If you have a limited data plan and want more control over data usage, make this connection "
+                               L"a metered network. Some apps might work differently to reduce data usage when you're "
+                               L"connected to this network.");
+                st_toggle(&y, L"Set as metered connection", m == 1, CMD_METERED_FIRST + i);
+            }
+        }
         if (ad[i].up) {
             y = st_row(y, L"IPv4 address", ad[i].ipv4[0] ? ad[i].ipv4 : L"-");
             y = st_row(y, L"Default gateway", ad[i].gateway[0] ? ad[i].gateway : L"-");
@@ -92,7 +128,19 @@ void set_build_ethernet(void) { build_type(L"Ethernet", L"Ethernet"); }
 
 BOOL set_cmd_net(int id, int code, HWND ctl)
 {
-    (void)code; (void)ctl;
+    (void)code;
+    if (id >= CMD_METERED_FIRST && id < CMD_METERED_FIRST + (int)ARRAYSIZE(g_metered_dev) &&
+        g_metered_dev[id - CMD_METERED_FIRST][0]) {
+        WCHAR args[200], err[256] = L"";
+        BOOL ok = FALSE, on = ctl && st_checked(ctl);
+        _snwprintf(args, ARRAYSIZE(args), L"network metered %ls %ls", g_metered_dev[id - CMD_METERED_FIRST], on ? L"yes" : L"no");
+        args[ARRAYSIZE(args) - 1] = 0;
+        free(ctl_run(args, &ok, err, ARRAYSIZE(err), 60000));
+        st_status(ok ? (on ? L"This network is now a metered connection." : L"This network is no longer a metered connection.")
+                     : err[0] ? err : L"The setting could not be changed.");
+        if (!ok) refresh_page();
+        return TRUE;
+    }
     switch (id) {
     case CMD_ADAPTERS:
         if (!open_network_connections()) ShellExecuteW(NULL, NULL, L"control.exe", L"ncpa.cpl", NULL, SW_SHOWNORMAL);

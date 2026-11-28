@@ -1,3 +1,19 @@
+sg-shell (0.1.0-339) unstable; urgency=medium
+
+  * Metered connections, as on Windows (vpn2, ledger i1074). Settings >
+    Network > Ethernet / Wi-Fi: "Metered connection" -- "Set as metered
+    connection" for each connected adapter's network, for anyone signed in,
+    through sg-settingsctl "network metered" (sg-session 0.1.0-308), which
+    sets NetworkManager's connection.metered; programs are told the cost
+    (wine-sg 10.0-1242). Settings > Updates on a metered network: "They
+    download as soon as you're connected to a network that isn't metered, or
+    you can download them now using this connection (charges may apply)", and
+    a Download button (sg-settingsctl "updates download"). Gates
+    test/metered-toggle-check.sh (mutant SG_MUTANT_NET_NO_METERED) and
+    test/updates-page-check.sh (mutant SG_MUTANT_UPD_NO_METERED).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Sat, 28 Nov 2026 10:33:12 -0800
+
 sg-shell (0.1.0-338) unstable; urgency=medium
 
   * Folder sharing (net4, ledger i0978): sg-admind's share-add NAME PATH
