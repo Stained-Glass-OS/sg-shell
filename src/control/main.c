@@ -1189,6 +1189,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
         /* the Environment Variables dialog (rundll32 sysdm.cpl,EditEnvironmentVariables) */
         if (!_wcsicmp(argv[1], L"/envvars") || !_wcsicmp(argv[1], L"EditEnvironmentVariables")) return envvars_main(FALSE);
         if (!_wcsicmp(argv[1], L"/admin")) return admin_main(argc - 2, argv + 2);
+        /* Storage Sense at sign-in (the Run key Settings > Storage writes) */
+        if (!_wcsicmp(argv[1], L"/storagesense")) return storage_sense_main();
         /* Stained Glass Firewall's question (the taskbar's network icon starts it) */
         if (!_wcsicmp(argv[1], L"/firewall-prompt") && argc > 2) return firewall_prompt_main(argv[2]);
         /* at sign-in (the Run key): a keyring that did not open, and why */

@@ -16,10 +16,12 @@
 #   - Typing: the repeat delay and rate reach the compositor (input repeat)
 #   - Touchpad (ms-settings:devices-touchpad): its page; tapping to click is
 #     the compositor's (input touchpad tap no)
+#   - Storage Sense: the switch makes it run at sign-in; Clean now removes day-old
+#     temporary files and asks for the Recycle Bin's old items
 #
 # Mutants (make test-settings-parity): CONTROL_APPLETS_CATEGORY,
 # REGION_KEEP_OLD_VALUES, REGION_FORMAT_NOOP, SPEED_WINDOWS_ONLY,
-# REPEAT_WINDOWS_ONLY, TOUCHPAD_TAP_NOOP each fail it.
+# REPEAT_WINDOWS_ONLY, TOUCHPAD_TAP_NOOP, SENSE_NOOP each fail it.
 # Needs wine-sg, Xvfb, xdotool; skips (77) without them. SG_SETTINGS_EXE runs
 # another build; SG_WINE_DIR another Wine.
 set -u
@@ -72,6 +74,7 @@ echo "\${args# }" >> "$LOG"
 set -- \$args
 {
 case "\$1" in
+storage) printf 'TRASHED 2\t200\n'; echo OK ;;
 input) [ \$# -eq 1 ] && printf 'SCROLL mouse\tno\nSCROLL touchpad\tno\nSPEED mouse\t10\nSPEED touchpad\t10\nTOUCHPAD yes\tyes\tyes\tyes\tyes\tyes\nREPEAT 600\t25\n'; echo OK ;;
 *) echo OK ;;
 esac
@@ -209,4 +212,25 @@ if [ $# -eq 2 ]; then
              || fail "tap: sg-settingsctl heard $(tr '\n' '|' < "$LOG")"; }
 else fail "no tap check box"; fi
 import -window root "$HERE/build/settings-parity-touchpad.png" 2>/dev/null
+
+# Storage Sense: the switch starts it at sign-in (the Run key); Clean now removes
+# temporary files nothing wrote for a day (not newer ones) and asks for the
+# Recycle Bin's old items (sg-settingsctl storage trash 30)
+TMPD=$(ls -d "$WINEPREFIX"/drive_c/users/*/AppData/Local/Temp 2>/dev/null | head -1)
+mkdir -p "$TMPD"; echo old > "$TMPD/sg-old.tmp"; touch -d '3 days ago' "$TMPD/sg-old.tmp"; echo new > "$TMPD/sg-new.tmp"
+wine start ms-settings:storagesense >/dev/null 2>&1
+page_is Storage "ms-settings:storagesense"
+sleep 0.5
+set -- $(tr -d '\r' < "$DUMP" | grep '^control SgSetCtl ' | head -1 | sed -n 's/.* at=\([0-9]*\),\([0-9]*\).*/\1 \2/p')
+if [ $# -eq 2 ]; then click_at "$1" "$2"; sleep 1; else fail "no Storage Sense switch"; fi
+regq 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' StorageSense | grep -q '/storagesense' \
+    && pass "Storage Sense on: it runs at sign-in (Run key StorageSense)" || fail "Storage Sense switch: no Run key ($(regq 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' StorageSense))"
+set -- $(at Button 'Clean now')
+if [ $# -eq 2 ]; then
+    : > "$LOG"; click_at "$1" "$2"; sleep 2
+    [ ! -e "$TMPD/sg-old.tmp" ] && [ -e "$TMPD/sg-new.tmp" ] && pass "Clean now: the day-old temporary file went, the new one stayed" \
+        || fail "Clean now: old $( [ -e "$TMPD/sg-old.tmp" ] && echo kept || echo gone), new $( [ -e "$TMPD/sg-new.tmp" ] && echo kept || echo gone)"
+    waitlog '^storage trash 30$' && pass "Clean now: the recycle bin's items over 30 days old (storage trash 30)" \
+        || fail "Clean now: sg-settingsctl heard $(tr '\n' '|' < "$LOG")"
+else fail "no Clean now button: $(tr -d '\r' < "$DUMP" | grep '^control Button' | tr '\n' '|')"; fi
 exit $RC

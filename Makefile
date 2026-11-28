@@ -388,7 +388,7 @@ test-keyboards: build
 .PHONY: test-settings-parity
 test-settings-parity: build
 	@sh test/settings-parity-check.sh; rc=$$?; [ $$rc -eq 77 ] && exit 0 || [ $$rc -eq 0 ] || exit $$rc; \
-	 for m in CONTROL_APPLETS_CATEGORY REGION_KEEP_OLD_VALUES REGION_FORMAT_NOOP SPEED_WINDOWS_ONLY REPEAT_WINDOWS_ONLY TOUCHPAD_TAP_NOOP; do \
+	 for m in CONTROL_APPLETS_CATEGORY REGION_KEEP_OLD_VALUES REGION_FORMAT_NOOP SPEED_WINDOWS_ONLY REPEAT_WINDOWS_ONLY TOUCHPAD_TAP_NOOP SENSE_NOOP; do \
 	   $(MINGW64) $(SG_CFLAGS) -Wno-missing-field-initializers -DSG_MUTANT_$$m -o $(BUILD)/sg-settings-$$m.exe \
 	       $(CONTROL_SRC) $(BUILD)/sg-settings-res64.o $(CONTROL_LIBS) || exit 1; \
 	   SG_SETTINGS_EXE=$(BUILD)/sg-settings-$$m.exe sh test/settings-parity-check.sh >/dev/null 2>&1; rc=$$?; \

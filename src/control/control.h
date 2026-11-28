@@ -177,6 +177,7 @@ void machine_role(WCHAR *role, WCHAR *realm, WCHAR *domain, int cch);
 void current_user(WCHAR *name, int cch, WCHAR *domain, int dcch);
 BOOL unix_group_has(const char *group, const WCHAR *user);
 void format_size(ULONGLONG bytes, WCHAR *out, int cch);
+int storage_sense_main(void);   /* set_system.c: /storagesense */
 
 /* ---- elevation and the administration spool (admin.c) ------------------------ */
 /* Run this program elevated (ShellExecute "runas": the broker's consent

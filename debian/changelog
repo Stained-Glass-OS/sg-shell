@@ -1,3 +1,18 @@
+sg-shell (0.1.0-341) unstable; urgency=medium
+
+  * Settings > Storage > Storage Sense does something (settings1, ledger
+    i1115): the switch was written and read by nothing. Windows' options
+    (Run Storage Sense every day / week / month / during low free disk
+    space; delete temporary files my apps aren't using; delete recycle bin
+    files older than 1, 14, 30 or 60 days; Clean now), kept in Windows'
+    StoragePolicy values. Turned on, it runs at sign-in (Run key,
+    sg-settings /storagesense) and cleans when due: temporary files nothing
+    wrote for a day, and the Recycle Bin's old items (sg-settingsctl storage
+    trash, sg-session 0.1.0-310). Gate settings-parity: 3 checks, mutant
+    SENSE_NOOP caught.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Sat, 28 Nov 2026 14:00:54 -0800
+
 sg-shell (0.1.0-340) unstable; urgency=medium
 
   * Settings and Control Panel parity walk (settings1, ledger i1110-i1115).

@@ -1574,7 +1574,8 @@ BOOL set_cmd_power(int id, int code, HWND ctl)
 }
 
 /* ---- Storage --------------------------------------------------------------------------------- */
-enum { CMD_SENSE = CMD_PAGE_FIRST + 1, CMD_CLEAN, CMD_OPEN_FIRST = CMD_PAGE_FIRST + 10 };
+enum { CMD_SENSE = CMD_PAGE_FIRST + 1, CMD_CLEAN, CMD_SENSE_CADENCE, CMD_SENSE_TEMP, CMD_SENSE_BIN, CMD_SENSE_NOW,
+       CMD_OPEN_FIRST = CMD_PAGE_FIRST + 10 };
 static const WCHAR SENSE[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\StorageSense\\Parameters\\StoragePolicy";
 
 static ULONGLONG dir_size(const WCHAR *dir, int depth, int *budget)
@@ -1604,6 +1605,8 @@ static const struct { int csidl; const WCHAR *name; } FOLDERS[] = {
     { CSIDL_MYVIDEO, L"Videos" }, { CSIDL_DESKTOPDIRECTORY, L"Desktop" },
 };
 
+static FILETIME g_clean_before;    /* Storage Sense: only what was not touched since (zero: everything) */
+
 static int clean_temp(const WCHAR *dir, ULONGLONG *freed)
 {
     WCHAR pattern[MAX_PATH], path[MAX_PATH];
@@ -1619,6 +1622,9 @@ static int clean_temp(const WCHAR *dir, ULONGLONG *freed)
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
             n += clean_temp(path, freed);
             RemoveDirectoryW(path);
+        } else if ((g_clean_before.dwLowDateTime || g_clean_before.dwHighDateTime) &&
+                   CompareFileTime(&fd.ftLastWriteTime, &g_clean_before) > 0) {
+            continue;   /* a program may still use it */
         } else if (DeleteFileW(path)) { n++; *freed += ((ULONGLONG)fd.nFileSizeHigh << 32) | fd.nFileSizeLow; }
     } while (FindNextFileW(h, &fd));
     FindClose(h);
@@ -1629,9 +1635,23 @@ void set_build_storage(void)
 {
     WCHAR drives[128], *d, line[256], a[32], b[32], dir[MAX_PATH];
     int y = st_title(L"Storage"), i, budget;
-    st_toggle(&y, L"Storage Sense", reg_dword(HKEY_CURRENT_USER, SENSE, L"01", 0) != 0, CMD_SENSE);
+    BOOL sense = reg_dword(HKEY_CURRENT_USER, SENSE, L"01", 0) != 0;
+    st_toggle(&y, L"Storage Sense", sense, CMD_SENSE);
     y = st_para(y - S(8), L"Storage Sense can automatically free up space by getting rid of files you don't need, like "
-                          L"temporary files.");
+                          L"temporary files and content in your recycle bin.");
+    {
+        /* Windows' "Configure Storage Sense or run it now", its values in StoragePolicy */
+        static const WCHAR *const cadence[] = { L"Every day", L"Every week", L"Every month", L"During low free disk space" };
+        static const WCHAR *const days[] = { L"Never", L"1 day", L"14 days", L"30 days", L"60 days" };
+        DWORD c = reg_dword(HKEY_CURRENT_USER, SENSE, L"2048", 0), d = reg_dword(HKEY_CURRENT_USER, SENSE, L"256", 30);
+        BOOL bin = reg_dword(HKEY_CURRENT_USER, SENSE, L"08", 1) != 0;
+        st_combo(&y, L"Run Storage Sense", cadence, 4, c == 1 ? 0 : c == 7 ? 1 : c == 30 ? 2 : 3, CMD_SENSE_CADENCE);
+        st_checkbox(&y, L"Delete temporary files that my apps aren't using",
+                    reg_dword(HKEY_CURRENT_USER, SENSE, L"04", 1) != 0, CMD_SENSE_TEMP);
+        st_combo(&y, L"Delete files in my recycle bin if they have been there for over", days, 5,
+                 !bin || !d ? 0 : d == 1 ? 1 : d == 14 ? 2 : d == 60 ? 4 : 3, CMD_SENSE_BIN);
+        st_button(&y, L"Clean now", CMD_SENSE_NOW);
+    }
     y = st_head(y, L"Local Disk");
     GetLogicalDriveStringsW(ARRAYSIZE(drives), drives);
     for (d = drives; *d; d += lstrlenW(d) + 1) {
@@ -1663,10 +1683,125 @@ void set_build_storage(void)
     st_button(&y, L"Remove temporary files", CMD_CLEAN);
 }
 
+/* Storage Sense runs at sign-in (the Run key, while it is on) and does its work
+ * when it is due -- the day, week or month since it last ran, or the system
+ * drive under a tenth free -- as Windows' scheduled Storage Sense does:
+ * temporary files nothing has written for a day (in use ones cannot be
+ * deleted anyway), and Recycle Bin items deleted more than N days ago
+ * (sg-settingsctl storage trash, the user's own Trash). */
+static const WCHAR RUNKEY_SENSE[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+static void sense_run_key(BOOL on)
+{
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, RUNKEY_SENSE, 0, NULL, 0, KEY_SET_VALUE, NULL, &k, NULL)) return;
+    if (on) {
+        WCHAR self[MAX_PATH], cmd[MAX_PATH + 32];
+        GetModuleFileNameW(NULL, self, MAX_PATH);
+        _snwprintf(cmd, ARRAYSIZE(cmd), L"\"%ls\" /storagesense", self);
+        RegSetValueExW(k, L"StorageSense", 0, REG_SZ, (const BYTE *)cmd, (lstrlenW(cmd) + 1) * sizeof(WCHAR));
+    } else RegDeleteValueW(k, L"StorageSense");
+    RegCloseKey(k);
+}
+
+/* the work; returns what it freed in msg */
+static void sense_clean(WCHAR *msg, int cch)
+{
+    WCHAR dir[MAX_PATH], size[32], args[48], err[64];
+    ULONGLONG freed = 0, now;
+    DWORD days = reg_dword(HKEY_CURRENT_USER, SENSE, L"256", 30);
+    int n = 0, trashed = 0;
+    FILETIME ft;
+    BOOL ok;
+    GetSystemTimeAsFileTime(&ft);
+    now = ((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    if (reg_dword(HKEY_CURRENT_USER, SENSE, L"04", 1)) {
+        ULONGLONG before = now - 864000000000ULL;      /* a day ago */
+        g_clean_before.dwLowDateTime = (DWORD)before;
+        g_clean_before.dwHighDateTime = (DWORD)(before >> 32);
+        GetTempPathW(MAX_PATH, dir);
+        if (lstrlenW(dir) > 3 && dir[lstrlenW(dir) - 1] == L'\\') dir[lstrlenW(dir) - 1] = 0;
+#ifndef SG_MUTANT_SENSE_NOOP
+        n = clean_temp(dir, &freed);
+#endif
+        memset(&g_clean_before, 0, sizeof(g_clean_before));
+    }
+    if (reg_dword(HKEY_CURRENT_USER, SENSE, L"08", 1) && days) {
+        char *ans, buf[64];
+        _snwprintf(args, ARRAYSIZE(args), L"storage trash %lu", days);
+        ans = ctl_run(args, &ok, err, ARRAYSIZE(err), 60000);
+        if (ans && ctl_line(ans, "TRASHED", NULL, buf, sizeof(buf))) {
+            trashed = atoi(buf);
+            freed += _strtoui64(strchr(buf, '\t') ? strchr(buf, '\t') + 1 : "0", NULL, 10);
+        }
+        free(ans);
+    }
+    {
+        HKEY k;
+        if (!RegCreateKeyExW(HKEY_CURRENT_USER, SENSE, 0, NULL, 0, KEY_SET_VALUE, NULL, &k, NULL)) {
+            RegSetValueExW(k, L"sg-LastRun", 0, REG_QWORD, (const BYTE *)&now, sizeof(now));
+            RegCloseKey(k);
+        }
+    }
+    format_size(freed, size, ARRAYSIZE(size));
+    _snwprintf(msg, cch, L"Storage Sense removed %d temporary files and %d items from the recycle bin (%ls).", n, trashed, size);
+}
+
+/* sg-settings /storagesense (the Run key): clean when due */
+int storage_sense_main(void)
+{
+    ULONGLONG last = 0, now;
+    DWORD size = sizeof(last), cadence;
+    ULARGE_INTEGER avail, total, free_;
+    WCHAR sysdrive[4] = L"C:\\", msg[200];
+    FILETIME ft;
+    BOOL due;
+    if (!reg_dword(HKEY_CURRENT_USER, SENSE, L"01", 0)) return 0;
+    cadence = reg_dword(HKEY_CURRENT_USER, SENSE, L"2048", 0);
+    GetSystemTimeAsFileTime(&ft);
+    now = ((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    RegGetValueW(HKEY_CURRENT_USER, SENSE, L"sg-LastRun", RRF_RT_REG_QWORD, NULL, &last, &size);
+    if (cadence) due = !last || now - last >= (ULONGLONG)cadence * 864000000000ULL;
+    else due = GetDiskFreeSpaceExW(sysdrive, &avail, &total, &free_) && total.QuadPart &&
+               free_.QuadPart < total.QuadPart / 10;
+    if (!due) return 0;
+    sense_clean(msg, ARRAYSIZE(msg));
+    wprintf(L"%ls\n", msg);
+    return 0;
+}
+
 BOOL set_cmd_storage(int id, int code, HWND ctl)
 {
-    (void)code;
-    if (id == CMD_SENSE) { reg_set_dword(HKEY_CURRENT_USER, SENSE, L"01", st_checked(ctl)); return TRUE; }
+    if (id == CMD_SENSE) {
+        reg_set_dword(HKEY_CURRENT_USER, SENSE, L"01", st_checked(ctl));
+#ifndef SG_MUTANT_SENSE_NOOP
+        sense_run_key(st_checked(ctl));
+#endif
+        return TRUE;
+    }
+    if (id == CMD_SENSE_CADENCE && code == CBN_SELCHANGE) {
+        static const DWORD v[] = { 1, 7, 30, 0 };
+        int i = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0);
+        if (i >= 0 && i < 4) reg_set_dword(HKEY_CURRENT_USER, SENSE, L"2048", v[i]);
+        return TRUE;
+    }
+    if (id == CMD_SENSE_TEMP) { reg_set_dword(HKEY_CURRENT_USER, SENSE, L"04", st_checked(ctl)); return TRUE; }
+    if (id == CMD_SENSE_BIN && code == CBN_SELCHANGE) {
+        static const DWORD v[] = { 0, 1, 14, 30, 60 };
+        int i = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0);
+        if (i >= 0 && i < 5) {
+            reg_set_dword(HKEY_CURRENT_USER, SENSE, L"08", v[i] != 0);
+            if (v[i]) reg_set_dword(HKEY_CURRENT_USER, SENSE, L"256", v[i]);
+        }
+        return TRUE;
+    }
+    if (id == CMD_SENSE_NOW) {
+        WCHAR msg[200];
+        sense_clean(msg, ARRAYSIZE(msg));
+        st_status(msg);
+        return TRUE;
+    }
+    if (id == CMD_SENSE_CADENCE || id == CMD_SENSE_BIN) return TRUE;
     if (id == CMD_CLEAN) {
         WCHAR dir[MAX_PATH], msg[128], size[32];
         ULONGLONG freed = 0;
