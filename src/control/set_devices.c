@@ -209,6 +209,48 @@ void set_timer_bluetooth(void)
     }
 }
 
+/* ---- what only the compositor can do: the pointer's speed, the touchpad, a held key -----------
+ * Windows keeps them (SPI_SETMOUSESPEED, KeyboardDelay, KeyboardSpeed) and so
+ * do we, for Windows programs that ask; the pointer and the keyboard
+ * themselves are the compositor's, told through sg-settingsctl input. */
+static void input_ctl(const WCHAR *args, const WCHAR *what)
+{
+    WCHAR err[128] = L"", msg[192];
+    BOOL ok;
+    free(ctl_run(args, &ok, err, ARRAYSIZE(err), 5000));
+    if (!ok) {
+        _snwprintf(msg, ARRAYSIZE(msg), L"%ls could not be changed%ls%ls", what, err[0] ? L": " : L".", err);
+        st_status(msg);
+    }
+}
+
+static void input_speed(const WCHAR *device, int speed)
+{
+    WCHAR args[64];
+#ifdef SG_MUTANT_SPEED_WINDOWS_ONLY
+    return;
+#endif
+    _snwprintf(args, ARRAYSIZE(args), L"input speed %ls %d", device, speed);
+    input_ctl(args, L"The cursor speed");
+}
+
+/* Windows' KeyboardDelay 0..3 (250..1000 ms) and KeyboardSpeed 0..31 (about
+ * 2.5 to 30 repeats a second) as the compositor's delay and rate */
+static void input_repeat(void)
+{
+    UINT delay = 1, speed = 31;
+    WCHAR args[64];
+    SystemParametersInfoW(SPI_GETKEYBOARDDELAY, 0, &delay, 0);
+    SystemParametersInfoW(SPI_GETKEYBOARDSPEED, 0, &speed, 0);
+    if (delay > 3) delay = 3;
+    if (speed > 31) speed = 31;
+#ifdef SG_MUTANT_REPEAT_WINDOWS_ONLY
+    return;
+#endif
+    _snwprintf(args, ARRAYSIZE(args), L"input repeat %u %u", 250 + delay * 250, (UINT)((25 + speed * 275 / 31 + 5) / 10));
+    input_ctl(args, L"The key repeat");
+}
+
 /* ---- Mouse ---------------------------------------------------------------------------------------- */
 enum { CMD_PRIMARY = CMD_PAGE_FIRST + 1, CMD_WHEEL, CMD_LINES, CMD_SPEED, CMD_DBLCLICK, CMD_HOVERSCROLL,
        CMD_SCROLL_MOUSE, CMD_SCROLL_PAD };
@@ -267,8 +309,11 @@ BOOL set_cmd_mouse(int id, int code, HWND ctl)
         if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) SystemParametersInfoW(SPI_SETWHEELSCROLLLINES, (UINT)SendMessageW(ctl, TBM_GETPOS, 0, 0), NULL, F);
         return TRUE;
     case CMD_SPEED:
-        if (code == (PG_SCROLL_CODE | TB_ENDTRACK))
-            SystemParametersInfoW(SPI_SETMOUSESPEED, 0, (void *)(INT_PTR)SendMessageW(ctl, TBM_GETPOS, 0, 0), F);
+        if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) {
+            int speed = (int)SendMessageW(ctl, TBM_GETPOS, 0, 0);
+            SystemParametersInfoW(SPI_SETMOUSESPEED, 0, (void *)(INT_PTR)speed, F);
+            input_speed(L"mouse", speed);
+        }
         return TRUE;
     case CMD_DBLCLICK:
         if (code == (PG_SCROLL_CODE | TB_ENDTRACK))
@@ -374,8 +419,12 @@ BOOL set_cmd_typing(int id, int code, HWND ctl)
     case CMD_HIGHLIGHT: reg_set_dword(HKEY_CURRENT_USER, TABLET, L"EnableSpellchecking", st_checked(ctl)); return TRUE;
     case CMD_TIP_DESKTOP: reg_set_dword(HKEY_CURRENT_USER, TABLET, L"EnableDesktopModeAutoInvoke", st_checked(ctl)); return TRUE;
     case CMD_TIP_WINDOWED: reg_set_dword(HKEY_CURRENT_USER, TABLET, L"AutoInvokeInWindowedApps", st_checked(ctl)); return TRUE;
-    case CMD_DELAY: if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) SystemParametersInfoW(SPI_SETKEYBOARDDELAY, 3 - pos, NULL, F); return TRUE;
-    case CMD_RATE: if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) SystemParametersInfoW(SPI_SETKEYBOARDSPEED, pos, NULL, F); return TRUE;
+    case CMD_DELAY:
+        if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) { SystemParametersInfoW(SPI_SETKEYBOARDDELAY, 3 - pos, NULL, F); input_repeat(); }
+        return TRUE;
+    case CMD_RATE:
+        if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) { SystemParametersInfoW(SPI_SETKEYBOARDSPEED, pos, NULL, F); input_repeat(); }
+        return TRUE;
     case CMD_BLINK:
         if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) {
             WCHAR v[16];
@@ -383,6 +432,71 @@ BOOL set_cmd_typing(int id, int code, HWND ctl)
             SetCaretBlinkTime(ms);
             _snwprintf(v, ARRAYSIZE(v), L"%d", pos ? (int)ms : -1);
             reg_set_sz(HKEY_CURRENT_USER, L"Control Panel\\Desktop", L"CursorBlinkRate", v);
+        }
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* ---- Touchpad ---------------------------------------------------------------------------------------
+ * Windows 10's page for a precision touchpad: the touchpad on, left on while a
+ * mouse is connected, its cursor speed, tapping (a finger to click, twice to
+ * drag), two fingers to scroll and the direction. Each is the compositor's
+ * (sg-settingsctl input touchpad ...); tapping to click is on unless turned
+ * off, as on Windows. */
+enum { CMD_TP_ON = CMD_PAGE_FIRST + 1, CMD_TP_MOUSE, CMD_TP_SPEED, CMD_TP_TAP, CMD_TP_DRAG, CMD_TP_SCROLL, CMD_TP_DIR };
+
+void set_build_touchpad(void)
+{
+    static const WCHAR *const dir[] = { L"Down motion scrolls down", L"Down motion scrolls up (natural)" };
+    WCHAR err[64], f[16];
+    BOOL ok;
+    char *ans = ctl_run(L"input", &ok, err, ARRAYSIZE(err), 5000), buf[128];
+    const char *pos = NULL;
+    BOOL present = FALSE, sw[5] = { TRUE, TRUE, TRUE, TRUE, TRUE };
+    int speed = 10, natural = 0, i, y = st_title(L"Touchpad");
+    if (ans && ctl_line(ans, "TOUCHPAD", NULL, buf, sizeof(buf))) {
+        ctl_field(buf, 0, f, ARRAYSIZE(f)); present = !lstrcmpW(f, L"yes");
+        for (i = 0; i < 5; i++) { ctl_field(buf, i + 1, f, ARRAYSIZE(f)); sw[i] = !lstrcmpW(f, L"yes"); }
+    }
+    while (ans && ctl_line(ans, "SPEED", &pos, buf, sizeof(buf)))
+        if (!strncmp(buf, "touchpad\t", 9)) speed = atoi(buf + 9);
+    pos = NULL;
+    while (ans && ctl_line(ans, "SCROLL", &pos, buf, sizeof(buf)))
+        if (!strncmp(buf, "touchpad\tyes", 12)) natural = 1;
+    free(ans);
+    if (!ok) { y = st_para(y, L"Touchpad settings are not available right now."); return; }
+    if (!present) y = st_para(y, L"No touchpad was found on this PC. These settings apply when one is connected.");
+    st_toggle(&y, L"Touchpad", sw[0], CMD_TP_ON);
+    st_checkbox(&y, L"Leave touchpad on when a mouse is connected", sw[1], CMD_TP_MOUSE);
+    st_slider(&y, L"Change the cursor speed", 1, 20, speed < 1 || speed > 20 ? 10 : speed, CMD_TP_SPEED);
+    y = st_head(y, L"Taps");
+    st_checkbox(&y, L"Tap with a single finger to single-click", sw[2], CMD_TP_TAP);
+    st_checkbox(&y, L"Tap twice and drag to multi-select", sw[3], CMD_TP_DRAG);
+    y = st_head(y, L"Scroll and zoom");
+    st_checkbox(&y, L"Drag two fingers to scroll", sw[4], CMD_TP_SCROLL);
+    st_combo(&y, L"Scrolling direction", dir, 2, natural, CMD_TP_DIR);
+}
+
+BOOL set_cmd_touchpad(int id, int code, HWND ctl)
+{
+    static const WCHAR *const SWITCH[] = { L"on", L"with-mouse", NULL, L"tap", L"tap-drag", L"two-finger-scroll" };
+    WCHAR args[80];
+    switch (id) {
+    case CMD_TP_ON: case CMD_TP_MOUSE: case CMD_TP_TAP: case CMD_TP_DRAG: case CMD_TP_SCROLL:
+        _snwprintf(args, ARRAYSIZE(args), L"input touchpad %ls %ls", SWITCH[id - CMD_TP_ON], st_checked(ctl) ? L"yes" : L"no");
+#ifdef SG_MUTANT_TOUCHPAD_TAP_NOOP
+        if (id == CMD_TP_TAP) return TRUE;
+#endif
+        input_ctl(args, L"The touchpad setting");
+        return TRUE;
+    case CMD_TP_SPEED:
+        if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) input_speed(L"touchpad", (int)SendMessageW(ctl, TBM_GETPOS, 0, 0));
+        return TRUE;
+    case CMD_TP_DIR:
+        if (code == CBN_SELCHANGE) {
+            _snwprintf(args, ARRAYSIZE(args), L"input natural touchpad %ls", SendMessageW(ctl, CB_GETCURSEL, 0, 0) == 1 ? L"yes" : L"no");
+            input_ctl(args, L"The scrolling direction");
         }
         return TRUE;
     }

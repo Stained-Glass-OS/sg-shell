@@ -382,6 +382,20 @@ test-keyboards: build
 	   echo "keyboards-check: mutant $$m caught"; \
 	 done
 
+# The Settings and Control Panel parity walk (settings1): control.exe's applets, Region's data
+# formats, the cursor speed, key repeat and touchpad reaching the compositor
+# (test/settings-parity-check.sh), and each mutant build must fail it.
+.PHONY: test-settings-parity
+test-settings-parity: build
+	@sh test/settings-parity-check.sh; rc=$$?; [ $$rc -eq 77 ] && exit 0 || [ $$rc -eq 0 ] || exit $$rc; \
+	 for m in CONTROL_APPLETS_CATEGORY REGION_KEEP_OLD_VALUES REGION_FORMAT_NOOP SPEED_WINDOWS_ONLY REPEAT_WINDOWS_ONLY TOUCHPAD_TAP_NOOP; do \
+	   $(MINGW64) $(SG_CFLAGS) -Wno-missing-field-initializers -DSG_MUTANT_$$m -o $(BUILD)/sg-settings-$$m.exe \
+	       $(CONTROL_SRC) $(BUILD)/sg-settings-res64.o $(CONTROL_LIBS) || exit 1; \
+	   SG_SETTINGS_EXE=$(BUILD)/sg-settings-$$m.exe sh test/settings-parity-check.sh >/dev/null 2>&1; rc=$$?; \
+	   [ $$rc -eq 1 ] || { echo "settings-parity-check: the mutant $$m was not caught ($$rc)"; exit 1; }; \
+	   echo "settings-parity-check: mutant $$m caught"; \
+	 done
+
 # The touch keyboard (sg-touchkbd): test/touchkbd-check.sh, and each mutant
 # build must fail it.
 .PHONY: test-touchkbd

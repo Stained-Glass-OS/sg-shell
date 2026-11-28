@@ -423,6 +423,7 @@ static BOOL CALLBACK dump_child(HWND c, LPARAM lp)
     GetWindowTextW(c, text, ARRAYSIZE(text));
     if (!lstrcmpiW(cls, L"ComboBox")) {
         LRESULT sel = SendMessageW(c, CB_GETCURSEL, 0, 0);
+        check = SendMessageW(c, CB_GETCOUNT, 0, 0);     /* a list's state: how many it offers */
         if (sel >= 0 && SendMessageW(c, CB_GETLBTEXTLEN, sel, 0) < (LRESULT)ARRAYSIZE(text))
             SendMessageW(c, CB_GETLBTEXT, sel, (LPARAM)text);
     }
@@ -433,6 +434,17 @@ static BOOL CALLBACK dump_child(HWND c, LPARAM lp)
         GetWindowRect(c, &r);
         fwprintf(f, L"control %ls id=%d state=%ld at=%ld,%ld%ls: %ls\n", cls, GetDlgCtrlID(c), (long)check,
                  (r.left + r.right) / 2, (r.top + r.bottom) / 2, IsWindowEnabled(c) ? L"" : L" disabled", text);
+    }
+    if (!lstrcmpiW(cls, L"ComboBox")) {
+        /* what a list offers, in its order (a line of its own: "items ID: a|b|c") */
+        LRESULT i, n = SendMessageW(c, CB_GETCOUNT, 0, 0);
+        fwprintf(f, L"items %d: ", GetDlgCtrlID(c));
+        for (i = 0; i < n && i < 64; i++) {
+            if (SendMessageW(c, CB_GETLBTEXTLEN, i, 0) >= (LRESULT)ARRAYSIZE(text)) continue;
+            SendMessageW(c, CB_GETLBTEXT, i, (LPARAM)text);
+            fwprintf(f, L"%ls%ls", i ? L"|" : L"", text);
+        }
+        fwprintf(f, L"\n");
     }
     return TRUE;
 }
@@ -938,6 +950,12 @@ static void make_fonts(void)
  * what Windows does"): System, Personalization, Windows Update and Display
  * open their Settings pages, not pages of Control Panel's own. */
 struct target { const WCHAR *name; enum page_id page; const WCHAR *cpl; const WCHAR *settings; };
+/* settings: a Settings page (ms-settings:) or another program ShellExecute opens (devmgmt.msc) */
+#ifdef SG_MUTANT_CONTROL_APPLETS_CATEGORY
+#define SG_TARGET(uri) NULL     /* the applets back to their category page (the old behaviour) */
+#else
+#define SG_TARGET(uri) uri
+#endif
 static const struct target TARGETS[] = {
     /* .cpl files */
     { L"appwiz.cpl",   PG_PROGRAMS },   { L"timedate.cpl", PG_DATETIME },
@@ -945,18 +963,26 @@ static const struct target TARGETS[] = {
     { L"ncpa.cpl",     PG_NETWORK },    { L"inetcpl.cpl",  PG_COUNT, L"inetcpl.cpl" },
     { L"joy.cpl",      PG_COUNT, L"joy.cpl" },
     { L"nusrmgr.cpl",  PG_USERS },      { L"wscui.cpl",    PG_CAT_SYSSEC },
-    { L"intl.cpl",     PG_DATETIME },   { L"mmsys.cpl",    PG_CAT_HW },
-    { L"main.cpl",     PG_CAT_HW },     { L"powercfg.cpl", PG_CAT_HW },
-    { L"hdwwiz.cpl",   PG_CAT_HW },     { L"wuaucpl.cpl",  PG_COUNT, NULL, L"ms-settings:windowsupdate" },
+    /* Region, Sound, Mouse and Power Options are Windows 10's applets; their pages
+     * here are Settings' (Region with its formats, Sound, Mouse, Power & sleep),
+     * as Settings' own "Related settings" lead from one to the other -- not the
+     * category they sit in. Add Hardware (hdwwiz.cpl) is Device Manager on Windows 10. */
+    { L"intl.cpl",     PG_COUNT, NULL, SG_TARGET(L"ms-settings:regionformatting") },
+    { L"mmsys.cpl",    PG_COUNT, NULL, SG_TARGET(L"ms-settings:sound") },
+    { L"main.cpl",     PG_COUNT, NULL, SG_TARGET(L"ms-settings:mousetouchpad") },
+    { L"powercfg.cpl", PG_COUNT, NULL, SG_TARGET(L"ms-settings:powersleep") },
+    { L"hdwwiz.cpl",   PG_COUNT, NULL, L"devmgmt.msc" },
+    { L"wuaucpl.cpl",  PG_COUNT, NULL, L"ms-settings:windowsupdate" },
     { L"firewall.cpl", PG_CAT_SYSSEC },
     /* keywords */
     { L"userpasswords",  PG_USERS },    { L"userpasswords2", PG_USERS_MANAGE },
     { L"desktop",        PG_COUNT, NULL, L"ms-settings:personalization-background" },
     { L"color",          PG_COUNT, NULL, L"ms-settings:colors" },
-    { L"date/time",      PG_DATETIME }, { L"international", PG_DATETIME },
+    { L"date/time",      PG_DATETIME }, { L"international", PG_COUNT, NULL, SG_TARGET(L"ms-settings:regionformatting") },
     { L"netconnections", PG_NETWORK },  { L"update",        PG_COUNT, NULL, L"ms-settings:windowsupdate" },
     { L"system",         PG_COUNT, NULL, L"ms-settings:about" },   { L"printers",      PG_PRINTERS },
-    { L"mouse",          PG_CAT_HW },   { L"keyboard",      PG_CAT_HW },
+    { L"mouse",          PG_COUNT, NULL, SG_TARGET(L"ms-settings:mousetouchpad") },
+    { L"keyboard",       PG_COUNT, NULL, SG_TARGET(L"ms-settings:typing") },
     { L"admintools",     PG_ADMINTOOLS },
     { L"keymgr.dll",     PG_CREDMGR },
     /* canonical names (control /name ...) */
@@ -964,7 +990,19 @@ static const struct target TARGETS[] = {
     { L"Microsoft.ProgramsAndFeatures",     PG_PROGRAMS },
     { L"Microsoft.UserAccounts",            PG_USERS },
     { L"Microsoft.DateAndTime",             PG_DATETIME },
-    { L"Microsoft.RegionAndLanguage",       PG_DATETIME },
+    { L"Microsoft.RegionAndLanguage",       PG_COUNT, NULL, SG_TARGET(L"ms-settings:regionformatting") },
+    { L"Microsoft.Region",                  PG_COUNT, NULL, SG_TARGET(L"ms-settings:regionformatting") },
+    { L"Microsoft.Language",                PG_COUNT, NULL, SG_TARGET(L"ms-settings:regionlanguage") },
+    { L"Microsoft.Sound",                   PG_COUNT, NULL, SG_TARGET(L"ms-settings:sound") },
+    { L"Microsoft.Mouse",                   PG_COUNT, NULL, SG_TARGET(L"ms-settings:mousetouchpad") },
+    { L"Microsoft.Keyboard",                PG_COUNT, NULL, SG_TARGET(L"ms-settings:typing") },
+    { L"Microsoft.PowerOptions",            PG_COUNT, NULL, SG_TARGET(L"ms-settings:powersleep") },
+    { L"Microsoft.DeviceManager",           PG_COUNT, NULL, L"devmgmt.msc" },
+    { L"Microsoft.DefaultPrograms",         PG_COUNT, NULL, L"ms-settings:defaultapps" },
+    { L"Microsoft.AutoPlay",                PG_COUNT, NULL, L"ms-settings:autoplay" },
+    { L"Microsoft.Taskbar",                 PG_COUNT, NULL, L"ms-settings:taskbar" },
+    { L"Microsoft.Troubleshooting",         PG_COUNT, NULL, L"ms-settings:troubleshoot" },
+    { L"Microsoft.WindowsDefender",         PG_COUNT, NULL, L"ms-settings:windowsdefender" },
     { L"Microsoft.Personalization",         PG_COUNT, NULL, L"ms-settings:personalization" },
     { L"Microsoft.WindowsUpdate",           PG_COUNT, NULL, L"ms-settings:windowsupdate" },
     { L"Microsoft.NetworkAndSharingCenter", PG_NETWORK },

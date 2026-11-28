@@ -1,3 +1,39 @@
+sg-shell (0.1.0-340) unstable; urgency=medium
+
+  * Settings and Control Panel parity walk (settings1, ledger i1110-i1115).
+    control.exe: Windows 10's applets open their pages, not the category
+    they sit in -- mmsys.cpl / Microsoft.Sound Sound, main.cpl / control
+    mouse Mouse, control keyboard Typing, powercfg.cpl Power & sleep,
+    intl.cpl / control international / Microsoft.RegionAndLanguage Region,
+    hdwwiz.cpl / Microsoft.DeviceManager Device Manager, and
+    Microsoft.Keyboard/PowerOptions/Region/Language/DefaultPrograms/
+    AutoPlay/Taskbar/Troubleshooting/WindowsDefender; All Control Panel
+    Items and the categories list Sound, Mouse, Keyboard, Region, Device
+    Manager, Default Programs, AutoPlay.
+  * Region > Change data formats (Windows 10's page): first day of week,
+    short and long date, short and long time -- the format's own patterns,
+    the other clock (a 24-hour time for English) and ISO yyyy-MM-dd -- kept
+    with SetLocaleInfo and announced (WM_SETTINGCHANGE "intl"). Choosing
+    another regional format writes all of its values at once, as intl.cpl
+    does (what was customised for the old one no longer stays); Region shows
+    the data as the user has it. Running programs follow (wine-sg 8500).
+  * Mouse's cursor speed and Typing's repeat delay and rate reach the
+    compositor (sg-settingsctl input speed / repeat, sg-session 0.1.0-309,
+    sg-compositor 0.2.0+sg86) besides Windows' values; they did nothing to
+    the pointer or the keyboard. New Touchpad page
+    (ms-settings:devices-touchpad): touchpad on, leave on with a mouse,
+    cursor speed, tap to click, tap twice and drag, two-finger scroll,
+    scrolling direction; a touchpad taps to click unless turned off, as on
+    Windows.
+  * Multitasking's virtual-desktop lists announce TraySettings (the taskbar
+    and Alt+Tab honour them, wine-sg 8501).
+  * The page dump gives a list's item count and an "items" line.
+    Gate test/settings-parity-check.sh (make test-settings-parity; mutants
+    CONTROL_APPLETS_CATEGORY, REGION_KEEP_OLD_VALUES, REGION_FORMAT_NOOP,
+    SPEED_WINDOWS_ONLY, REPEAT_WINDOWS_ONLY, TOUCHPAD_TAP_NOOP each caught).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Sat, 28 Nov 2026 13:11:07 -0800
+
 sg-shell (0.1.0-339) unstable; urgency=medium
 
   * Metered connections, as on Windows (vpn2, ledger i1074). Settings >

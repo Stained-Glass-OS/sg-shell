@@ -12,6 +12,7 @@
 enum {
     CMD_INET = CMD_PAGE_FIRST + 1, CMD_JOY, CMD_DESK, CMD_NCPA, CMD_FONTS, CMD_ENVVARS_A, CMD_POWER, CMD_FIREWALL, CMD_FIREWALL_APPS,
     CMD_S_ABOUT, CMD_S_BACKGROUND, CMD_S_COLORS, CMD_S_TASKBAR, CMD_S_RECOVERY,
+    CMD_S_SOUND, CMD_S_MOUSE, CMD_S_KEYBOARD, CMD_S_REGION, CMD_DEVMGR, CMD_S_DEFAULTS, CMD_S_AUTOPLAY,
     CMD_RENAME = SHIELD_ID(CMD_PAGE_FIRST + 10),
     CMD_TIMEZONE = SHIELD_ID(CMD_PAGE_FIRST + 11),
     CMD_HOSTED = CMD_PAGE_FIRST + 100,        /* + index into the hosted list */
@@ -62,6 +63,27 @@ static const struct applet FIREWALL_A = { L"Stained Glass Firewall", IC_SHIELD, 
     L"firewall windows firewall defender firewall allow an app through firewall network profile public private port blocked",
     { { L"Allow an app through firewall", CMD_FIREWALL_APPS }, { L"Check firewall status", CMD_FIREWALL } } };
 /* Taskbar and Navigation: Settings > Personalization > Taskbar, as in Windows 10 */
+/* Windows 10's own applets whose pages are Settings' (control.exe's mmsys.cpl, main.cpl,
+ * intl.cpl ... open the same) */
+static const struct applet SOUND_A = { L"Sound", IC_HW, CMD_S_SOUND,
+    L"sound speakers headphones microphone volume playback recording output input device mmsys",
+    { { L"Change system sounds", CMD_S_SOUND }, { L"Manage audio devices", CMD_S_SOUND } } };
+static const struct applet MOUSE_A = { L"Mouse", IC_HW, CMD_S_MOUSE,
+    L"mouse pointer speed double-click buttons left-handed wheel scroll touchpad",
+    { { L"Change mouse settings", CMD_S_MOUSE } } };
+static const struct applet KEYBOARD_A = { L"Keyboard", IC_HW, CMD_S_KEYBOARD,
+    L"keyboard repeat delay rate cursor blink typing",
+    { { L"Change cursor blink rate", CMD_S_KEYBOARD } } };
+static const struct applet REGION_A = { L"Region", IC_CLOCK, CMD_S_REGION,
+    L"region regional format date format time format 24-hour short date long date first day of week country locale intl",
+    { { L"Change date, time, or number formats", CMD_S_REGION } } };
+static const struct applet DEVMGR_A = { L"Device Manager", IC_HW, CMD_DEVMGR,
+    L"device manager hardware drivers devices", { { L"Device Manager", CMD_DEVMGR } } };
+static const struct applet DEFAULTS_A = { L"Default Programs", IC_PROG, CMD_S_DEFAULTS,
+    L"default programs default apps associations open with file types browser",
+    { { L"Change default settings for media or devices", CMD_S_AUTOPLAY }, { L"Set your default programs", CMD_S_DEFAULTS } } };
+static const struct applet AUTOPLAY_A = { L"AutoPlay", IC_HW, CMD_S_AUTOPLAY,
+    L"autoplay autorun removable drive usb cd dvd", { { L"Change default settings for media or devices", CMD_S_AUTOPLAY } } };
 static const struct applet TASKBAR_A = { L"Taskbar and Navigation", IC_APPEAR, CMD_S_TASKBAR,
     L"taskbar start menu notification area tray jump lists navigation", { { L"Customize the taskbar", CMD_S_TASKBAR } } };
 static const struct applet NCPA_A = { L"Network Connections", IC_NET, CMD_NCPA, L"adapter ethernet wifi tcp ip settings", { { 0 } } };
@@ -89,9 +111,10 @@ static const struct applet *const ALL[] = {
     /* as Windows 10's: Display, Personalization and Windows Update are Settings' */
     &ADMIN_A, &DATETIME_A, &FONTS_A, &GAME_A, &INET_A, &NETCENTER_A, &NCPA_A,
     &PROGRAMS_A, &SPEECH_A, &SYSTEM_A, &USERS_A, &ENVVARS_A, &POWER_A, &PRINTERS_A, &CREDMGR_A, &FIREWALL_A, &RECOVERY_A,
+    &SOUND_A, &MOUSE_A, &KEYBOARD_A, &REGION_A, &DEVMGR_A, &DEFAULTS_A, &AUTOPLAY_A,
 };
 
-struct category { enum page_id page; int icon; const WCHAR *title; struct task links[3]; const struct applet *applets[5]; };
+struct category { enum page_id page; int icon; const WCHAR *title; struct task links[3]; const struct applet *applets[10]; };
 static const struct category CATS[] = {
     { PG_CAT_SYSSEC, IC_SYSSEC, L"System and Security",
       { { L"View amount of RAM and processor speed", CMD_S_ABOUT }, { L"Allow an app through firewall", CMD_FIREWALL_APPS } },
@@ -101,10 +124,10 @@ static const struct category CATS[] = {
       { &NETCENTER_A, &INET_A } },
     { PG_CAT_HW, IC_HW, L"Hardware and Sound",
       { { L"View devices and printers", NAV(PG_PRINTERS) }, { L"Set up game controllers", CMD_JOY } },
-      { &PRINTERS_A, &GAME_A, &SPEECH_A, &POWER_A } },
+      { &PRINTERS_A, &AUTOPLAY_A, &SOUND_A, &POWER_A, &MOUSE_A, &KEYBOARD_A, &DEVMGR_A, &GAME_A, &SPEECH_A } },
     { PG_CAT_PROG, IC_PROG, L"Programs",
       { { L"Uninstall a program", NAV(PG_PROGRAMS) } },
-      { &PROGRAMS_A } },
+      { &PROGRAMS_A, &DEFAULTS_A } },
     { PG_CAT_USERS, IC_USERS, L"User Accounts",
       { { L"Change account type", NAV(PG_USERS_MANAGE) }, { L"Add or remove user accounts", NAV(PG_USERS_MANAGE) } },
       { &USERS_A, &CREDMGR_A } },
@@ -113,7 +136,7 @@ static const struct category CATS[] = {
       { &TASKBAR_A, &FONTS_A } },
     { PG_CAT_CLOCK, IC_CLOCK, L"Clock and Region",
       { { L"Set the time and date", NAV(PG_DATETIME) }, { L"Change the time zone", CMD_TIMEZONE } },
-      { &DATETIME_A } },
+      { &DATETIME_A, &REGION_A } },
 };
 
 static struct cpl_item g_hosted[32];
@@ -157,7 +180,7 @@ void build_category(void)
     if (!cat) return;
     x = pg_left_pane(labels, ids, n) + S(36);
     y = S(28);
-    for (i = 0; i < 5 && cat->applets[i]; i++) {
+    for (i = 0; i < (int)ARRAYSIZE(cat->applets) && cat->applets[i]; i++) {
         const struct applet *a = applet_now(cat->applets[i]);
         int tx = x + S(56), j;
         pg_icon(x, y, S(40), a->icon);
@@ -255,6 +278,13 @@ BOOL cmd_home(int id, int code, HWND ctl)
     case CMD_S_COLORS: ShellExecuteW(g_main, NULL, L"ms-settings:colors", NULL, NULL, SW_SHOWNORMAL); return TRUE;
     case CMD_S_TASKBAR: ShellExecuteW(g_main, NULL, L"ms-settings:taskbar", NULL, NULL, SW_SHOWNORMAL); return TRUE;
     case CMD_S_RECOVERY: ShellExecuteW(g_main, NULL, L"ms-settings:recovery", NULL, NULL, SW_SHOWNORMAL); return TRUE;
+    case CMD_S_SOUND: ShellExecuteW(g_main, NULL, L"ms-settings:sound", NULL, NULL, SW_SHOWNORMAL); return TRUE;
+    case CMD_S_MOUSE: ShellExecuteW(g_main, NULL, L"ms-settings:mousetouchpad", NULL, NULL, SW_SHOWNORMAL); return TRUE;
+    case CMD_S_KEYBOARD: ShellExecuteW(g_main, NULL, L"ms-settings:typing", NULL, NULL, SW_SHOWNORMAL); return TRUE;
+    case CMD_S_REGION: ShellExecuteW(g_main, NULL, L"ms-settings:regionformatting", NULL, NULL, SW_SHOWNORMAL); return TRUE;
+    case CMD_S_DEFAULTS: ShellExecuteW(g_main, NULL, L"ms-settings:defaultapps", NULL, NULL, SW_SHOWNORMAL); return TRUE;
+    case CMD_S_AUTOPLAY: ShellExecuteW(g_main, NULL, L"ms-settings:autoplay", NULL, NULL, SW_SHOWNORMAL); return TRUE;
+    case CMD_DEVMGR: ShellExecuteW(g_main, NULL, L"devmgmt.msc", NULL, NULL, SW_SHOWNORMAL); return TRUE;
     case CMD_POWER: ShellExecuteW(g_main, NULL, L"ms-settings:powersleep", NULL, NULL, SW_SHOWNORMAL); return TRUE;
     case CMD_FIREWALL: ShellExecuteW(g_main, NULL, L"ms-settings:network-firewall", NULL, NULL, SW_SHOWNORMAL); return TRUE;
     case CMD_FIREWALL_APPS: ShellExecuteW(g_main, NULL, L"ms-settings:network-firewall-apps", NULL, NULL, SW_SHOWNORMAL); return TRUE;
@@ -280,7 +310,7 @@ void dump_items(void)
     for (i = 0; i < (int)ARRAYSIZE(ALL); i++) wprintf(L"item=%ls\n", ALL[i]->name);
     for (i = 0; i < (int)ARRAYSIZE(CATS); i++) {
         int j, k;
-        for (j = 0; j < 5 && CATS[i].applets[j]; j++) {
+        for (j = 0; j < (int)ARRAYSIZE(CATS[i].applets) && CATS[i].applets[j]; j++) {
             const struct applet *a = applet_now(CATS[i].applets[j]);
             for (k = 0; k < 3 && a->tasks[k].label; k++) wprintf(L"task=%ls|%ls|%ls\n", CATS[i].title, a->name, a->tasks[k].label);
         }

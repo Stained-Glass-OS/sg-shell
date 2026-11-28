@@ -42,7 +42,7 @@ static const struct category CATS[] = {
     { L"System", L"Display, sound, notifications, power", IC_G_SYSTEM,
       { PG_S_DISPLAY, PG_S_SOUND, PG_S_NOTIFY, PG_S_POWER, PG_S_STORAGE, PG_S_MULTITASK, PG_S_ABOUT, PG_S_ENVVARS, PG_COUNT } },
     { L"Devices", L"Bluetooth, printers, mouse", IC_G_DEVICES,
-      { PG_S_BLUETOOTH, PG_S_PRINTERS, PG_S_MOUSE, PG_S_TYPING, PG_S_AUTOPLAY, PG_COUNT } },
+      { PG_S_BLUETOOTH, PG_S_PRINTERS, PG_S_MOUSE, PG_S_TOUCHPAD, PG_S_TYPING, PG_S_AUTOPLAY, PG_COUNT } },
     { L"Network & Internet", L"Wi-Fi, Ethernet, proxy, firewall", IC_G_NETWORK,
       { PG_S_NETSTATUS, PG_S_WIFI, PG_S_ETHERNET, PG_S_PROXY, PG_S_FIREWALL, PG_S_FWAPPS, PG_S_FWRULES, PG_COUNT } },
     { L"Personalization", L"Background, lock screen, colors", IC_G_PERSONAL,
@@ -75,6 +75,7 @@ static const struct { enum page_id page; const WCHAR *words; } KEYWORDS[] = {
     { PG_S_BLUETOOTH, L"devices pair wireless headset" },
     { PG_S_PRINTERS, L"printer printers scanner scanners print queue default printer driver label printer test page" },
     { PG_S_MOUSE, L"primary button scroll wheel pointer speed double click" },
+    { PG_S_TOUCHPAD, L"touchpad trackpad tap to click tap two fingers scroll cursor speed laptop" },
     { PG_S_TYPING, L"keyboard repeat rate delay cursor blink spelling" },
     { PG_S_AUTOPLAY, L"autoplay usb drive memory card disc removable open folder" },
     { PG_S_NETSTATUS, L"network connection adapter internet sharing" },
@@ -99,6 +100,7 @@ static const struct { enum page_id page; const WCHAR *words; } KEYWORDS[] = {
     { PG_S_KIOSK, L"kiosk assigned access automatic sign in auto login autologon one app tablet full screen" },
     { PG_S_DATETIME, L"clock time zone date internet time ntp" },
     { PG_S_REGION, L"country locale formats currency" },
+    { PG_S_REGIONFMT, L"date format time format 24-hour 24 hour clock short date long date short time long time first day of week regional format" },
     { PG_S_LANGUAGE, L"keyboard keyboards keyboard layout input method input language add a keyboard switch keyboards qwerty azerty qwertz dvorak alt shift" },
     { PG_SPEECH, L"voice typing dictation microphone speech recognition" },
     { PG_S_EOA_DISPLAY, L"text size bigger animations transparency scroll bars" },
@@ -114,9 +116,16 @@ static const struct { enum page_id page; const WCHAR *words; } KEYWORDS[] = {
     { PG_S_RECOVERY, L"reset restart advanced startup recovery go back previous version restore point system restore undo update rollback" },
 };
 
+/* a page below another (Region > Change data formats) sits under it in the navigation pane */
+static enum page_id nav_page(enum page_id p)
+{
+    return p == PG_S_REGIONFMT ? PG_S_REGION : p;
+}
+
 static int category_of(enum page_id p)
 {
     int c, i;
+    p = nav_page(p);
     for (c = 0; c < NCATS; c++)
         for (i = 0; CATS[c].pages[i] != PG_COUNT; i++) if (CATS[c].pages[i] == p) return c;
     return -1;
@@ -135,7 +144,7 @@ static const struct { const WCHAR *uri; enum page_id page; } URIS[] = {
     { L"about", PG_S_ABOUT }, { L"deviceencryption", PG_S_ABOUT },
     { L"devices", PG_S_BLUETOOTH }, { L"bluetooth", PG_S_BLUETOOTH }, { L"connecteddevices", PG_S_BLUETOOTH },
     { L"printers", PG_S_PRINTERS }, { L"usb", PG_S_BLUETOOTH }, { L"autoplay", PG_S_AUTOPLAY },
-    { L"mousetouchpad", PG_S_MOUSE }, { L"devices-touchpad", PG_S_MOUSE },
+    { L"mousetouchpad", PG_S_MOUSE }, { L"devices-touchpad", PG_S_TOUCHPAD },
     { L"typing", PG_S_TYPING }, { L"devicestyping-hwkbtextsuggestions", PG_S_TYPING },
     { L"network", PG_S_NETSTATUS }, { L"network-status", PG_S_NETSTATUS }, { L"network-wifi", PG_S_WIFI },
     { L"network-wifisettings", PG_S_WIFI }, { L"network-ethernet", PG_S_ETHERNET }, { L"network-proxy", PG_S_PROXY },
@@ -742,7 +751,7 @@ static LRESULT CALLBACK nav_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             DrawTextW(dc, CATS[c].name, -1, &it, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
             for (i = 0; i < n; i++) {
                 enum page_id p = CATS[c].pages[i];
-                BOOL sel = p == current_page();
+                BOOL sel = p == nav_page(current_page());
                 SetRect(&it, 0, S(NAV_LIST_Y) + i * S(NAV_ITEM_H), r.right, S(NAV_LIST_Y) + (i + 1) * S(NAV_ITEM_H));
                 if (sel || g_nav_hot == i + 1) {
                     b = CreateSolidBrush(sel ? COL_NAV_SEL : COL_NAV_HOT); FillRect(dc, &it, b); DeleteObject(b);

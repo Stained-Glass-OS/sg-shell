@@ -1710,9 +1710,13 @@ BOOL set_cmd_multitask(int id, int code, HWND ctl)
         SystemParametersInfoW(SPI_SETWINARRANGING, st_checked(ctl), NULL, SPIF_SENDCHANGE);
         return TRUE;
     case CMD_VD_TASKBAR: case CMD_VD_ALTTAB:
-        if (code == CBN_SELCHANGE)
+        if (code == CBN_SELCHANGE) {
+            DWORD_PTR r;
             reg_set_dword(HKEY_CURRENT_USER, ADVANCED, id == CMD_VD_TASKBAR ? L"VirtualDesktopTaskbarFilter" : L"VirtualDesktopAltTabFilter",
                           SendMessageW(ctl, CB_GETCURSEL, 0, 0) == 0);
+            /* the taskbar takes it at once (wine-sg 8501), as its other settings */
+            SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"TraySettings", SMTO_ABORTIFHUNG, 2000, &r);
+        }
         return TRUE;
     }
     return FALSE;

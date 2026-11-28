@@ -436,6 +436,24 @@ so the elevated copy of Settings is the Control Panel's elevated dialogs.
   (`ContentDeliveryManager SubscribedContent-338388Enabled`). The gate's
   Taskbar check: the stored location/search/combining show, the Task View
   switch writes `ShowTaskViewButton`.
+- **Parity walk (settings1, 2026-11-28).** control.exe's Windows 10 applets open
+  their pages, not a category: `mmsys.cpl`/Microsoft.Sound Sound, `main.cpl`/`control
+  mouse` Mouse, `control keyboard` Typing, `powercfg.cpl` Power & sleep, `intl.cpl`/
+  `international`/Microsoft.RegionAndLanguage Region, `hdwwiz.cpl`/
+  Microsoft.DeviceManager devmgmt.msc (`SG_TARGET`); All Items and the categories list
+  them. Region > **Change data formats** (`PG_S_REGIONFMT`, under Region in the
+  navigation): first day of week, short/long date and time from the format's own
+  patterns plus the other clock and ISO yyyy-MM-dd, kept with SetLocaleInfo and
+  announced ("intl"); choosing another regional format writes every value of it at
+  once (as intl.cpl) and sg-FormatLocale -- running programs re-read them (wine-sg
+  8500). What only the compositor can do goes through `sg-settingsctl input`: the
+  cursor speed (`input speed mouse|touchpad N`, besides SPI_SETMOUSESPEED), key
+  repeat (`input repeat MS RATE` from KeyboardDelay/KeyboardSpeed) and the new
+  **Touchpad** page (`ms-settings:devices-touchpad`; tap to click on unless turned
+  off, as Windows' touchpads). Multitasking's virtual-desktop lists announce
+  "TraySettings" (wine-sg 8501 honours them). The dump gives a list's item count as
+  its state and an `items ID: a|b|c` line. Gate `make test-settings-parity`
+  (test/settings-parity-check.sh, six mutants).
 - **Not yet:** night light, resolution and
   Power & sleep need the Stained Glass compositor (sg-compositor 0.2.0+sg5
   has wlr-output-power-management for wlopm); multiple displays are not arranged; no Windows Hello,
