@@ -841,7 +841,19 @@ static void ensure_start_shortcut(const app_t *a)
  * SettingsFile (environment variables expanded: %APPDATA%\...) and its
  * SettingsLine1, SettingsLine2, ... as the file's lines. Everything indexes
  * NTFS volumes only, and there are none here: it found nothing until told to
- * index C:\ as folders. */
+ * index C:\ as folders. An empty file is no settings: it is written over. */
+/* 0: no settings file; 1: an empty one (no settings either: TreeSize Free's installer starts it
+ * once, and it leaves a 0-byte GlobalOptions.xml); -1: the person's own settings */
+static int settings_empty(const WCHAR *path)
+{
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fa)) return 0;
+#ifndef SG_MUTANT_SEEDEMPTYKEPT
+    if (!(fa.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !fa.nFileSizeHigh && !fa.nFileSizeLow) return 1;
+#endif
+    return -1;
+}
+
 static void seed_settings(const app_t *a)
 {
     WCHAR key[160], spec[MAX_PATH], path[MAX_PATH], line[1024], name[32], *slash;
@@ -850,7 +862,7 @@ static void seed_settings(const app_t *a)
     DWORD cb;
     HANDLE f;
     HKEY h;
-    int i, n;
+    int i, n, empty = 0;
 #ifdef SG_MUTANT_NOSEED
     return;
 #endif
@@ -859,7 +871,7 @@ static void seed_settings(const app_t *a)
     cb = sizeof(spec);
     if (RegGetValueW(h, NULL, L"SettingsFile", RRF_RT_REG_SZ, NULL, spec, &cb) || !spec[0]
         || !ExpandEnvironmentStringsW(spec, path, MAX_PATH) || wcschr(path, L'%')
-        || GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) { RegCloseKey(h); return; }
+        || ((empty = settings_empty(path)) < 0)) { RegCloseKey(h); return; }
     for (i = 1; i <= 64; i++) {
         swprintf(name, ARRAYSIZE(name), L"SettingsLine%d", i);
         cb = sizeof(line);
@@ -875,7 +887,7 @@ static void seed_settings(const app_t *a)
     if (!len) { free(buf); return; }
     lstrcpynW(line, path, MAX_PATH);
     if ((slash = wcsrchr(line, L'\\'))) { *slash = 0; SHCreateDirectoryExW(NULL, line, NULL); }
-    f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    f = CreateFileW(path, GENERIC_WRITE, 0, NULL, empty ? TRUNCATE_EXISTING : CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f != INVALID_HANDLE_VALUE) {
         DWORD done;
         WriteFile(f, buf, (DWORD)len, &done, NULL);

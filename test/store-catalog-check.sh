@@ -49,6 +49,11 @@ awk '/^\[/ {if (hit) printf "%s", buf; buf = ""; hit = 0} {buf = buf $0 "\n"} /^
     grep -cE '^"(Install|Uninstall)Args"="--script Z:\\\\usr\\\\share\\\\stained-glass\\\\store\\\\qtifw-auto.qs"$' | grep -qx 2 &&
     pass "Avidemux installs and uninstalls with qtifw-auto.qs" ||
     fail "Avidemux does not pass qtifw-auto.qs to its installer and uninstaller"
+# TreeSize Free starts in its menu-and-toolbar window (its option UseRibbonUI false, seeded on install):
+# our ribbon framework draws no ribbon markup yet (i0417) and its commands were only in the empty ribbon
+awk '/^\[/ {sec=$0} sec ~ /Apps\\154\]/' "$CAT" | grep -q '^"SettingsFile"="%APPDATA%\\\\JAM Software\\\\TreeSize Free\\\\GlobalOptions.xml"$' \
+  && awk '/^\[/ {sec=$0} sec ~ /Apps\\154\]/' "$CAT" | grep -q '<UseRibbonUI>False</UseRibbonUI>' \
+  && pass "TreeSize Free is seeded to its menu-and-toolbar window" || fail "TreeSize Free has no UseRibbonUI false seed"
 grep -q '"Source"="linux:apt:secrets"' "$CAT" && pass "GNOME Secrets is listed (David 2026-10-03)" || fail "GNOME Secrets is not listed"
 # SG Mail: ours, from our apt repository; Open runs the desktop entry the
 # package installs, as the Store's Linux apps do (0.1.0-124: an sg-mail.exe

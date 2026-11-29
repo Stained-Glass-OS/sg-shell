@@ -100,6 +100,7 @@
 #                           found, the store made its own, to the notifications renderer
 #   SG_MUTANT_KEEPSTORELINK the store's own shortcut stays when the app has its own in Start (two in Start)
 #   SG_MUTANT_NOSEED        an app's first settings (Everything's folders to index) are not written
+#   SG_MUTANT_SEEDEMPTYKEPT an empty settings file (TreeSize Free's 0-byte GlobalOptions.xml) is kept, not seeded
 #   SG_MUTANT_NOCDN         manifests only from raw.githubusercontent.com (429 to a busy address), not winget's CDN
 #   SG_MUTANT_PACKAGE_NO_MANIFEST  the app package window reads no manifest (refuses every .msix)
 #   SG_MUTANT_NOCDNHASH     a CDN manifest taken without checking its SHA-256 against winget's version data
@@ -195,7 +196,7 @@ build_mut() { # define outfile
     "$MINGW" -municode -mwindows -O1 -Wno-missing-field-initializers -I"$HERE/src/browser" -I"$HERE/src/store" -I"$HERE/src/zip" \
         "-D$1" -o "$2" $STORE_SRC $STORE_LIBS 2>>"$T/cc.log"
 }
-for m in NOHASH LINUXMIXED LINUXBYNAME SUBSTRING NOUPDATE ANYTYPE NOZIP NOSEARCH NOCUSTOM NOLAUNCH NOELEVATE NOWOWCU NOPLUS NODESKTOP NODEPINSTALL NOUNINSTALL NOPAIR NOICON NOQUEUE NOQUIET NOIEXPRESS NOCABDLL WHOLEHIT BATCH_PER_APP HELPER_ANYONE STORE_ALWAYS_LIGHT NO_SELECT_ALL MULTI_INSTANCE NOTREE NONESTEDFILE SYSTEMUNINSTALL NOINNOSCOPE NOSWEEP NODEPENDS DEPRECORD PIDREUSE NO429RETRY NOBESTMATCH NOREGISTER SHOWPARTS NONSISSILENT NOCHROMIUMFORCE NOINVOKER NOUNINVOKER NOMACHINEELEVATE NOUNINSTARGS NOINSTALLARGS NOMSIQUIET NOFORGET NOCLOSEAPP NOPARTS NSISTAIL NODISKHINT NOINSTALLTREE NOELEVATEDTREE NEEDEDBYSYSTEM ALTSKIP NOSQUASH NOAFTERWAIT NOPINDEPENDS NOSUCCESSCODES NOSTOREDEP NOOTHERBUILD RECORDASUSER NOCAB64 ADMINMACHINE NOSCOPEPIN NOMIRROR WAITLASTMESSAGE NOSTARTLINK NOSEED NOCDN NOCDNHASH NOREGISTERWAIT NODETECTREGISTER SHALLOWSTART KEEPSTORELINK NOMSIELEVATE NOPORTABLE ONEFILE PARTBYCMD NOMSIX PKGFIRST WRAPPEDLEAVE NOFRAMEWORK NOSHUTDOWN DOTNAME NOREPLACEARGS UNINSTNAMED NOSUITEFOLDER KEEPDEADLINKS PACKAGE_NO_MANIFEST NOCATALOGELEVATE NOCATALOGSCOPE CACHEDSETUP CONSOLEICON; do
+for m in NOHASH LINUXMIXED LINUXBYNAME SUBSTRING NOUPDATE ANYTYPE NOZIP NOSEARCH NOCUSTOM NOLAUNCH NOELEVATE NOWOWCU NOPLUS NODESKTOP NODEPINSTALL NOUNINSTALL NOPAIR NOICON NOQUEUE NOQUIET NOIEXPRESS NOCABDLL WHOLEHIT BATCH_PER_APP HELPER_ANYONE STORE_ALWAYS_LIGHT NO_SELECT_ALL MULTI_INSTANCE NOTREE NONESTEDFILE SYSTEMUNINSTALL NOINNOSCOPE NOSWEEP NODEPENDS DEPRECORD PIDREUSE NO429RETRY NOBESTMATCH NOREGISTER SHOWPARTS NONSISSILENT NOCHROMIUMFORCE NOINVOKER NOUNINVOKER NOMACHINEELEVATE NOUNINSTARGS NOINSTALLARGS NOMSIQUIET NOFORGET NOCLOSEAPP NOPARTS NSISTAIL NODISKHINT NOINSTALLTREE NOELEVATEDTREE NEEDEDBYSYSTEM ALTSKIP NOSQUASH NOAFTERWAIT NOPINDEPENDS NOSUCCESSCODES NOSTOREDEP NOOTHERBUILD RECORDASUSER NOCAB64 ADMINMACHINE NOSCOPEPIN NOMIRROR WAITLASTMESSAGE NOSTARTLINK NOSEED SEEDEMPTYKEPT NOCDN NOCDNHASH NOREGISTERWAIT NODETECTREGISTER SHALLOWSTART KEEPSTORELINK NOMSIELEVATE NOPORTABLE ONEFILE PARTBYCMD NOMSIX PKGFIRST WRAPPEDLEAVE NOFRAMEWORK NOSHUTDOWN DOTNAME NOREPLACEARGS UNINSTNAMED NOSUITEFOLDER KEEPDEADLINKS PACKAGE_NO_MANIFEST NOCATALOGELEVATE NOCATALOGSCOPE CACHEDSETUP CONSOLEICON; do
     build_mut "SG_MUTANT_$m" "$T/mut-$(echo $m | tr 'A-Z' 'a-z').exe" || fail "mutant $m does not build: $(tail -3 "$T/cc.log")"
 done
 
@@ -2542,7 +2543,8 @@ reg "$K\\01" /v SettingsLine2 /d 'folders="C:\\"'
 seed() { # exe [own] -> the settings file's text after the install ("none" when there is none)
     ini=$(ls -d "$WINEPREFIX"/drive_c/users/*/AppData/Roaming | grep -v Public | head -1)/Fake\ App/fake.ini
     rm -f "$ini"
-    [ -n "${2:-}" ] && { mkdir -p "$(dirname "$ini")"; printf 'mine\r\n' > "$ini"; }
+    [ "${2:-}" = own ] && { mkdir -p "$(dirname "$ini")"; printf 'mine\r\n' > "$ini"; }
+    [ "${2:-}" = empty ] && { mkdir -p "$(dirname "$ini")"; : > "$ini"; }
     rm -f "$D" "$D.result"
     SG_FAKE_KEY=FakeApp SG_FAKE_DISPLAY='Fake App' SG_FAKE_VERSION=1.10.0 SG_FAKE_DIR='Fake App' wine "$1" --install 01 >/dev/null 2>&1
     [ -f "$ini" ] && tr -d '\r' < "$ini" | tr '\n' '|' || echo none
@@ -2553,6 +2555,11 @@ r=$(seed "$EXE")
 [ "$r" = '[Fake]|folders="C:\\"|' ] && pass "an app's first settings written after its install (Everything: C:\\ to index)" || fail "first settings: $r"
 r=$(seed "$EXE" own)
 [ "$r" = 'mine|' ] && pass "...never over the person's own settings" || fail "first settings over the person's own: $r"
+# an empty file is no settings (TreeSize Free's installer starts it once: a 0-byte GlobalOptions.xml)
+r=$(seed "$EXE" empty)
+[ "$r" = '[Fake]|folders="C:\\"|' ] && pass "...and written over an empty file (no settings either)" || fail "first settings over an empty file: $r"
+r=$(seed "$T/mut-seedemptykept.exe" empty)
+[ -z "$r" ] && pass "MUTANT SEEDEMPTYKEPT leaves the empty file (gate catches it)" || fail "SEEDEMPTYKEPT not detected: $r"
 r=$(seed "$T/mut-noseed.exe")
 [ "$r" = none ] && pass "MUTANT NOSEED writes no settings (gate catches it)" || fail "NOSEED not detected: $r"
 wine reg delete "$K\\01" /v SettingsFile /f >/dev/null 2>&1

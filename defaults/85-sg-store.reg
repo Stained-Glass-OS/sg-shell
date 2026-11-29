@@ -3912,6 +3912,15 @@ Windows Registry Editor Version 5.00
 "Tier"="windows"
 "Source"="winget:JAMSoftware.TreeSize.Free"
 "DetectName"="TreeSize"
+; its menu-and-toolbar window, which it has for systems without the Windows
+; Ribbon: our ribbon framework does not draw ribbon markup yet (ledger i0417),
+; and its Scan, Expand and View commands were only in the empty ribbon
+"SettingsFile"="%APPDATA%\\JAM Software\\TreeSize Free\\GlobalOptions.xml"
+"SettingsLine1"="<?xml version=\"1.0\"?>"
+"SettingsLine2"="<GlobalOptions Version=\"4\" Type=\"TGlobalOptions\"><UseRibbonUI>False</UseRibbonUI></GlobalOptions>"
+; its uninstaller's own quiet command (/SILENT) still asked whether to delete the
+; settings and waited; /VERYSILENT /SUPPRESSMSGBOXES takes the default answer
+"UninstallArgs"="=/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
 
 [HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\155]
 "Name"="HeidiSQL"

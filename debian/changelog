@@ -1,3 +1,21 @@
+sg-shell (0.1.0-346) unstable; urgency=medium
+
+  * TreeSize Free (Store 154) usable: it opens in its menu-and-toolbar
+    window, which it has for systems without the Windows Ribbon -- our
+    ribbon framework draws no ribbon markup yet (ledger i0417), and Scan,
+    Expand and View were only in its empty ribbon. The catalogue seeds its
+    GlobalOptions.xml with UseRibbonUI False. Its installer starts it once
+    and it leaves a 0-byte GlobalOptions.xml: the Store's first settings
+    are now written over an empty settings file (no settings either), as
+    over none; never over the person's own. Its uninstaller's quiet
+    command (/SILENT) asked whether to delete the settings and the Store
+    waited 10 minutes: UninstallArgs /VERYSILENT /SUPPRESSMSGBOXES (6 s,
+    silent, on a next39 VM). Gates: store-catalog-check (the seed; the
+    catalogue without it FAILs), store-check (written over an empty file;
+    mutant SG_MUTANT_SEEDEMPTYKEPT). App walk apps12, ledger i0712.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Sat, 28 Nov 2026 16:30:00 -0800
+
 sg-shell (0.1.0-345) unstable; urgency=medium
 
   * SG Store: MSYS2 (entry 373, devtools2, ledger i1136; needs wine-sg
