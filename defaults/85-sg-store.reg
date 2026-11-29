@@ -6001,6 +6001,95 @@ Windows Registry Editor Version 5.00
 "Source"="winget:AnalogDevices.LTspice"
 "DetectName"="LTspice"
 
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\365]
+"Name"=".NET SDK 10"
+"Publisher"="Microsoft"
+"Description"="Build and run .NET 10 programs: dotnet new, build, run (console, WinForms, WPF)."
+"Category"="Development"
+"Colour"=dword:00512bd4
+"Tier"="windows"
+"Source"="winget:Microsoft.DotNet.SDK.10"
+"DetectName"="Microsoft .NET SDK 10*"
+"Icon"="https://dotnet.microsoft.com/favicon.ico"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\366]
+"Name"="Go"
+"Publisher"="Google"
+"Description"="The Go programming language and its tools."
+"Category"="Development"
+"Colour"=dword:0000add8
+"Tier"="windows"
+"Source"="winget:GoLang.Go"
+"DetectName"="Go Programming Language*"
+"Icon"="https://go.dev/images/favicon-gopher.png"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\367]
+"Name"="Rust (rustup)"
+"Publisher"="Rust Foundation"
+"Description"="The Rust toolchain installer: rustc, cargo and rustup."
+"Category"="Development"
+"Colour"=dword:00000000
+"Tier"="windows"
+"Source"="winget:Rustlang.Rustup"
+"DetectName"="Rustup*"
+"Icon"="https://www.rust-lang.org/static/images/favicon-32x32.png"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\368]
+"Name"="Ninja"
+"Publisher"="Ninja"
+"Description"="A small build system with a focus on speed."
+"Category"="Development"
+"Colour"=dword:00000000
+"Tier"="windows"
+"Source"="winget:Ninja-build.Ninja"
+"DetectName"="Ninja"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\369]
+"Name"="MariaDB Server"
+"Publisher"="MariaDB"
+"Description"="The open source database server, as a service."
+"Category"="Development"
+"Colour"=dword:00003545
+"Tier"="windows"
+"Source"="winget:MariaDB.Server"
+"DetectName"="MariaDB"
+"InstallArgs"="/quiet /norestart SERVICENAME=MariaDB"
+"Icon"="https://mariadb.org/favicon.ico"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\370]
+"Name"="IntelliJ IDEA"
+"Publisher"="JetBrains"
+"Description"="The Java and Kotlin IDE (free with the community features)."
+"Category"="Development"
+"Colour"=dword:00000000
+"Tier"="windows"
+"Source"="winget:JetBrains.IntelliJIDEA.Community"
+"DetectName"="IntelliJ IDEA"
+"Icon"="https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/com.jetbrains.IntelliJ-IDEA-Community.png"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\371]
+"Name"="Android Studio"
+"Publisher"="Google"
+"Description"="The IDE for Android apps."
+"Category"="Development"
+"Colour"=dword:003ddc84
+"Tier"="windows"
+"Source"="winget:Google.AndroidStudio"
+"DetectName"="Android Studio"
+"Icon"="https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/com.google.AndroidStudio.png"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\372]
+"Name"="Visual Studio Build Tools 2022"
+"Publisher"="Microsoft"
+"Description"="Microsoft's C++ compiler (cl.exe), linker, SDK and MSBuild, for the command line."
+"Category"="Development"
+"Colour"=dword:0068217a
+"Tier"="windows"
+"Source"="winget:Microsoft.VisualStudio.2022.BuildTools"
+"DetectName"="Visual Studio Build Tools 2022"
+"Scope"="machine"
+"InstallArgs"="--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+
 ; App package frameworks Windows comes with, which app packages' winget
 ; manifests leave out: when PackageManager says one is missing (0x80073CF3,
 ; "Provide the framework NAME"), the store installs its winget package and

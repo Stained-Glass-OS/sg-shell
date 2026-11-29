@@ -69,6 +69,7 @@
 #   SG_MUTANT_NOLAUNCH    Open shows Apps & features instead of starting the program
 #   SG_MUTANT_UNINSTNAMED an app named as an uninstaller (BCUninstaller.exe) is taken for its own uninstaller
 #   SG_MUTANT_CACHEDSETUP a bundle's cached installer (Package Cache, its entry's icon) is opened as its program
+#   SG_MUTANT_CONSOLEICON an entry whose icon is a console launcher (Android Studio's studio.exe) is opened so, not by its Start shortcut
 #   SG_MUTANT_KEEPDEADLINKS an uninstalled app's own Desktop shortcut into its removed folder stays (GeoGebra)
 #   SG_MUTANT_NOSUITEFOLDER a suite's shortcuts in its own Start folder (FreeOffice's TextMaker) are not its programs
 #   SG_MUTANT_NOELEVATE   ignores ElevationRequirement: elevationRequired
@@ -194,12 +195,15 @@ build_mut() { # define outfile
     "$MINGW" -municode -mwindows -O1 -Wno-missing-field-initializers -I"$HERE/src/browser" -I"$HERE/src/store" -I"$HERE/src/zip" \
         "-D$1" -o "$2" $STORE_SRC $STORE_LIBS 2>>"$T/cc.log"
 }
-for m in NOHASH LINUXMIXED LINUXBYNAME SUBSTRING NOUPDATE ANYTYPE NOZIP NOSEARCH NOCUSTOM NOLAUNCH NOELEVATE NOWOWCU NOPLUS NODESKTOP NODEPINSTALL NOUNINSTALL NOPAIR NOICON NOQUEUE NOQUIET NOIEXPRESS NOCABDLL WHOLEHIT BATCH_PER_APP HELPER_ANYONE STORE_ALWAYS_LIGHT NO_SELECT_ALL MULTI_INSTANCE NOTREE NONESTEDFILE SYSTEMUNINSTALL NOINNOSCOPE NOSWEEP NODEPENDS DEPRECORD PIDREUSE NO429RETRY NOBESTMATCH NOREGISTER SHOWPARTS NONSISSILENT NOCHROMIUMFORCE NOINVOKER NOUNINVOKER NOMACHINEELEVATE NOUNINSTARGS NOINSTALLARGS NOMSIQUIET NOFORGET NOCLOSEAPP NOPARTS NSISTAIL NODISKHINT NOINSTALLTREE NOELEVATEDTREE NEEDEDBYSYSTEM ALTSKIP NOSQUASH NOAFTERWAIT NOPINDEPENDS NOSUCCESSCODES NOSTOREDEP NOOTHERBUILD RECORDASUSER NOCAB64 ADMINMACHINE NOSCOPEPIN NOMIRROR WAITLASTMESSAGE NOSTARTLINK NOSEED NOCDN NOCDNHASH NOREGISTERWAIT NODETECTREGISTER SHALLOWSTART KEEPSTORELINK NOMSIELEVATE NOPORTABLE ONEFILE PARTBYCMD NOMSIX PKGFIRST WRAPPEDLEAVE NOFRAMEWORK NOSHUTDOWN DOTNAME NOREPLACEARGS UNINSTNAMED NOSUITEFOLDER KEEPDEADLINKS PACKAGE_NO_MANIFEST NOCATALOGELEVATE NOCATALOGSCOPE CACHEDSETUP; do
+for m in NOHASH LINUXMIXED LINUXBYNAME SUBSTRING NOUPDATE ANYTYPE NOZIP NOSEARCH NOCUSTOM NOLAUNCH NOELEVATE NOWOWCU NOPLUS NODESKTOP NODEPINSTALL NOUNINSTALL NOPAIR NOICON NOQUEUE NOQUIET NOIEXPRESS NOCABDLL WHOLEHIT BATCH_PER_APP HELPER_ANYONE STORE_ALWAYS_LIGHT NO_SELECT_ALL MULTI_INSTANCE NOTREE NONESTEDFILE SYSTEMUNINSTALL NOINNOSCOPE NOSWEEP NODEPENDS DEPRECORD PIDREUSE NO429RETRY NOBESTMATCH NOREGISTER SHOWPARTS NONSISSILENT NOCHROMIUMFORCE NOINVOKER NOUNINVOKER NOMACHINEELEVATE NOUNINSTARGS NOINSTALLARGS NOMSIQUIET NOFORGET NOCLOSEAPP NOPARTS NSISTAIL NODISKHINT NOINSTALLTREE NOELEVATEDTREE NEEDEDBYSYSTEM ALTSKIP NOSQUASH NOAFTERWAIT NOPINDEPENDS NOSUCCESSCODES NOSTOREDEP NOOTHERBUILD RECORDASUSER NOCAB64 ADMINMACHINE NOSCOPEPIN NOMIRROR WAITLASTMESSAGE NOSTARTLINK NOSEED NOCDN NOCDNHASH NOREGISTERWAIT NODETECTREGISTER SHALLOWSTART KEEPSTORELINK NOMSIELEVATE NOPORTABLE ONEFILE PARTBYCMD NOMSIX PKGFIRST WRAPPEDLEAVE NOFRAMEWORK NOSHUTDOWN DOTNAME NOREPLACEARGS UNINSTNAMED NOSUITEFOLDER KEEPDEADLINKS PACKAGE_NO_MANIFEST NOCATALOGELEVATE NOCATALOGSCOPE CACHEDSETUP CONSOLEICON; do
     build_mut "SG_MUTANT_$m" "$T/mut-$(echo $m | tr 'A-Z' 'a-z').exe" || fail "mutant $m does not build: $(tail -3 "$T/cc.log")"
 done
 
 # the stand-ins
 "$MINGW" -municode -O1 -o "$T/store-fake.exe" "$HERE/test/sg-store-fake.c" -lole32 -luuid -lshell32 || { fail "the stand-ins do not build"; exit 1; }
+# a windowed build of the stand-in: Open passes over a console program its entry names as its icon when
+# the app has a Start shortcut (CONSOLEICON), so a program that must be taken as the icon is a windowed one
+"$MINGW" -municode -mwindows -O1 -o "$T/store-fake-gui.exe" "$HERE/test/sg-store-fake.c" -lole32 -luuid -lshell32 || { fail "the windowed stand-in does not build"; exit 1; }
 "$MINGW" -municode -O1 -o "$T/store-height.exe" "$HERE/test/sg-store-height.c" -luser32 || { fail "the stand-ins do not build"; exit 1; }
 
 # --- the source: winget-pkgs' layout on this machine ---------------------------------------------
@@ -896,7 +900,7 @@ app 0B 'Gate Bundle' Communication windows 'winget:Fake.Pick' 'Gate Bundle'
 SG_FAKE_LINK=1 SG_FAKE_KEY=GateBundle SG_FAKE_DISPLAY='Gate Bundle' SG_FAKE_VERSION=1.5 SG_FAKE_DIR='Gate Bundle' \
     wine "$EXE" --install 0B >/dev/null 2>&1
 CD="$WINEPREFIX/drive_c/ProgramData/Package Cache/{5A1B2C3D-0000-4000-8000-00000000BBBB}"
-mkdir -p "$CD"; cp "$W/files/store-fake.exe" "$CD/app.exe"
+mkdir -p "$CD"; cp "$T/store-fake-gui.exe" "$CD/app.exe"
 reg 'HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\GateBundle' /v DisplayIcon \
     /d 'C:\ProgramData\Package Cache\{5A1B2C3D-0000-4000-8000-00000000BBBB}\app.exe,0'
 rm -f "$G/launch.log"
@@ -911,6 +915,27 @@ grep -q 'from-shortcut' "$G/launch.log" 2>/dev/null \
 rm -f "$G/launch.log"; wine reg delete "$K\\0B" /f >/dev/null 2>&1; ununinstall GateBundle; rm -rf "$CD" "$WINEPREFIX/drive_c/Program Files/Gate Bundle"
 rm -f "$WINEPREFIX/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs/Gate Bundle.lnk" \
     "$WINEPREFIX/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs/Uninstall Gate Bundle.lnk"
+# An entry whose icon is a console launcher (Android Studio's DisplayIcon is bin\studio.exe; its Start
+# shortcut starts studio64.exe): Open opened a terminal window beside the IDE. The app's own Start
+# shortcut is opened instead (the gate's app.exe is a console program).
+app 0Q 'Gate Console Icon' Development windows 'winget:Fake.Pick' 'Gate Console Icon'
+SG_FAKE_LINK=1 SG_FAKE_KEY=GateConsoleIcon SG_FAKE_DISPLAY='Gate Console Icon' SG_FAKE_VERSION=2.1 SG_FAKE_DIR='Gate Console Icon' \
+    wine "$EXE" --install 0Q >/dev/null 2>&1
+reg 'HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\GateConsoleIcon' /v DisplayIcon \
+    /d 'C:\Program Files\Gate Console Icon\app.exe,0'
+rm -f "$G/launch.log"
+run --open 0Q
+launched 'from-shortcut' && pass "an entry whose icon is a console launcher (Android Studio's studio.exe) opens its Start shortcut" \
+    || fail "Open 0Q: $(cat "$G/launch.log" 2>/dev/null)"
+rm -f "$G/launch.log"
+wine "$T/mut-consoleicon.exe" --open 0Q >/dev/null 2>&1; sleep 3
+grep -q 'from-shortcut' "$G/launch.log" 2>/dev/null \
+    && fail "CONSOLEICON not detected: $(cat "$G/launch.log" 2>/dev/null)" \
+    || pass "MUTANT CONSOLEICON opens the console launcher (gate catches it)"
+rm -f "$G/launch.log"; wine reg delete "$K\\0Q" /f >/dev/null 2>&1; ununinstall GateConsoleIcon
+rm -rf "$WINEPREFIX/drive_c/Program Files/Gate Console Icon"
+rm -f "$WINEPREFIX/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs/Gate Console Icon.lnk" \
+    "$WINEPREFIX/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs/Uninstall Gate Console Icon.lnk"
 # A suite whose programs are not named as it (FreeOffice: TextMaker, PlanMaker in "SoftMaker FreeOffice
 # 2024"), with no program for its icon (an MSI's entry has none): the shortcuts in its own Start folder
 app 0S 'Pick Suite' Productivity windows 'winget:Fake.Pick' 'Pick Suite'

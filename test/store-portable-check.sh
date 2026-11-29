@@ -17,10 +17,13 @@
 #      %ProgramFiles%\WinGet\Packages, with the machine's entry and a shortcut in
 #      everyone's Start; the elevated copy checks the download itself (a changed
 #      file is refused); Uninstall takes it all away
+#   F. the app's folder is on PATH (the person's, or the machine's for Scope machine) as winget makes a
+#      portable package's command reachable, and off it again after Uninstall
 # Mutants (built here):
 #   SG_MUTANT_NOPINPORTABLE    a pinned portable zip is run as an installer (ILSpy: nothing installed)
 #   SG_MUTANT_PORTABLEKEEPOLD  an update leaves the old version's files behind
 #   SG_MUTANT_PORTABLEUSERONLY Scope machine is ignored: the person's folder
+#   SG_MUTANT_NOPORTABLEPATH   the app's folder is not put on PATH (Ninja: CMake and consoles did not find it)
 # Needs wine-sg (SG_WINE_DIR), Xvfb and mingw; skips (77) without them.
 # Run it in a private network (it serves its downloads on 127.0.0.1).
 set -u
@@ -47,7 +50,7 @@ trap cleanup EXIT INT TERM
 
 STORE_SRC="$HERE/src/store/main.c $HERE/src/store/details.c $HERE/src/store/catalog.c $HERE/src/store/sysinstall.c $HERE/src/store/icons.c $HERE/src/store/msix.c $HERE/src/browser/fetch.c $HERE/src/browser/manifest.c $HERE/src/zip/zipcore.c"
 STORE_LIBS="-lruntimeobject -lsetupapi -lwininet -lbcrypt -lshlwapi -lshell32 -lgdi32 -luser32 -ladvapi32 -lole32 -luuid -lwindowscodecs -lmsimg32 -lcomdlg32"
-for m in NOPINPORTABLE PORTABLEKEEPOLD PORTABLEUSERONLY STALELINK ENTRYFIRST; do
+for m in NOPINPORTABLE PORTABLEKEEPOLD PORTABLEUSERONLY STALELINK ENTRYFIRST NOPORTABLEPATH; do
     # shellcheck disable=SC2086
     "$MINGW" -municode -mwindows -O1 -Wno-missing-field-initializers -I"$HERE/src/browser" -I"$HERE/src/store" -I"$HERE/src/zip" \
         "-DSG_MUTANT_$m" -o "$T/mut-$(echo $m | tr 'A-Z' 'a-z').exe" $STORE_SRC $STORE_LIBS 2>>"$T/cc.log" \
@@ -174,6 +177,11 @@ run --uninstall P1
 run --install P2; ec=$?
 [ "$ec" = 0 ] && [ -f "$LOCAL/Bare Tool__SgStore/baretool.exe" ] && [ "$(q "HKCU\\$UNK\\Bare Tool__SgStore" DisplayVersion)" = 2.0 ] \
     && pass "a pinned bare program is put in its own folder under its own name" || fail "install P2 exit $ec: $(cat "$D.result" 2>/dev/null)"
+UPATH() { q 'HKCU\Environment' Path; }
+MPATH() { q 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' Path; }
+onpath() { printf '%s\n' "$1" | tr ';' '\n' | grep -qixF "$2"; }
+onpath "$(UPATH)" 'C:\users\'"$(basename "$PROF")"'\AppData\Local\Microsoft\WinGet\Packages\Bare Tool__SgStore' \
+    && pass "its folder is on the person's PATH (a console finds the program by name, as winget's)" || fail "person's PATH: '$(UPATH)'"
 # its update named by its version (Rufus's rufus-4.15.exe, then rufus-4.16.exe): the old program goes, and the
 # Start shortcut follows the new one
 lnkto() { python3 - "$1" <<'EOF2'
@@ -190,6 +198,8 @@ run --install P2; ec=$?
 lnkto "$PROGS/Bare Tool.lnk" | grep -q 'baretool-2\.1\.exe$' && pass "and its Start shortcut goes to the new one" || fail "P2 shortcut goes to '$(lnkto "$PROGS/Bare Tool.lnk")'"
 run --uninstall P2
 [ ! -d "$LOCAL/Bare Tool__SgStore" ] && [ ! -e "$PROGS/Bare Tool.lnk" ] && pass "and uninstalled" || fail "P2 left: $(cat "$D.result" 2>/dev/null)"
+onpath "$(UPATH)" 'C:\users\'"$(basename "$PROF")"'\AppData\Local\Microsoft\WinGet\Packages\Bare Tool__SgStore' \
+    && fail "its folder stayed on PATH: '$(UPATH)'" || pass "and its folder is off PATH again"
 reg "$K\\P2" /v Source /d "pin:$U/baretool.exe|$SB|portable|"; reg "$K\\P2" /v PinVersion /d 2.0
 run --install P2
 reg "$K\\P2" /v Source /d "pin:$U/baretool-2.1.exe|$SB|portable|"; reg "$K\\P2" /v PinVersion /d 2.1
@@ -203,6 +213,8 @@ run --install P3; ec=$?
 [ "$ec" = 0 ] && [ -f "$M/Viewer-x/bin/Viewer.exe" ] && [ ! -d "$LOCAL/Machine Viewer__SgStore" ] \
     && pass "Scope machine: it is put in Program Files' WinGet Packages" || fail "install P3 exit $ec: $(cat "$D.result" 2>/dev/null); $(ls "$PF" 2>&1)"
 grep -q '^elevated P3 1' "$D.result" 2>/dev/null && pass "by the store's elevated copy" || fail "P3 not elevated: $(cat "$D.result" 2>/dev/null)"
+onpath "$(MPATH)" 'C:\Program Files\WinGet\Packages\Machine Viewer__SgStore' && ! onpath "$(UPATH)" 'C:\Program Files\WinGet\Packages\Machine Viewer__SgStore' \
+    && pass "its folder is on the machine's PATH" || fail "machine PATH: '$(MPATH)'"
 [ "$(q "$ME" DisplayVersion)" = 1.0 ] && q "$ME" UninstallString | grep -q 'HKLM' && ! wine reg query "HKCU\\$UNK\\Machine Viewer__SgStore" >/dev/null 2>&1 \
     && pass "with the machine's Uninstall entry" || fail "machine entry: $(wine reg query "$ME" 2>&1 | tr -d '\r' | head -10)"
 [ -f "$CPROGS/Machine Viewer.lnk" ] && [ ! -e "$PROGS/Machine Viewer.lnk" ] && pass "and its shortcut in everyone's Start (none of the person's)" \
@@ -210,6 +222,8 @@ grep -q '^elevated P3 1' "$D.result" 2>/dev/null && pass "by the store's elevate
 run --uninstall P3
 grep -q '^uninstall P3 ok' "$D.result" 2>/dev/null && [ ! -d "$M" ] && ! wine reg query "$ME" >/dev/null 2>&1 && [ ! -e "$CPROGS/Machine Viewer.lnk" ] \
     && pass "Uninstall takes the machine's folder, entry and shortcut away" || fail "uninstall P3: $(cat "$D.result" 2>/dev/null); $(ls "$M" "$CPROGS" 2>&1 | head)"
+onpath "$(MPATH)" 'C:\Program Files\WinGet\Packages\Machine Viewer__SgStore' && fail "the machine's PATH kept it: '$(MPATH)'" \
+    || pass "and its folder is off the machine's PATH"
 # the elevated copy checks the file it is handed itself
 cp "$W/files/viewer-2.zip" "$G/swapped.zip"
 timeout 120 wine "$EXE" --elevated-portable P3 'C:\gate\swapped.zip' >/dev/null 2>&1; ec=$?
@@ -219,6 +233,10 @@ timeout 120 wine "$EXE" --elevated-portable P1 'C:\gate\swapped.zip' >/dev/null 
 SG_MUT="$T/mut-portableuseronly.exe" run --install P3
 [ ! -d "$M" ] && [ -d "$LOCAL/Machine Viewer__SgStore" ] && pass "MUTANT PORTABLEUSERONLY puts it in the person's folder (gate catches it)" || fail "PORTABLEUSERONLY not detected"
 run --uninstall P3
+SG_MUT="$T/mut-noportablepath.exe" run --install P2
+onpath "$(UPATH)" 'C:\users\'"$(basename "$PROF")"'\AppData\Local\Microsoft\WinGet\Packages\Bare Tool__SgStore' \
+    && fail "NOPORTABLEPATH not detected" || pass "MUTANT NOPORTABLEPATH leaves its folder off PATH (gate catches it)"
+run --uninstall P2
 wineserver -w
 
 [ "$RC" = 0 ] && echo "RESULT: PASS" || echo "RESULT: FAIL"

@@ -712,13 +712,43 @@ static void start_shortcut(const app_t *a, WCHAR *out, int cch)
             find_shortcut(a, dir, START_DEPTH, mine[0] ? mine : NULL, out, cch, &best_len, FALSE);
 }
 
+/* PATH is a console program (its PE header's subsystem is the character one) */
+static BOOL exe_is_console(const WCHAR *path)
+{
+    BYTE head[0x400];
+    DWORD got = 0, pe;
+    BOOL ret = FALSE;
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return FALSE;
+    if (ReadFile(f, head, sizeof(head), &got, NULL) && got >= 0x40 && head[0] == 'M' && head[1] == 'Z') {
+        pe = head[0x3c] | head[0x3d] << 8 | head[0x3e] << 16 | (DWORD)head[0x3f] << 24;
+        /* "PE\0\0", the file header (20 bytes), then the optional header: Subsystem at 68 in both PE32 and PE32+ */
+        if (pe + 24 + 70 <= got && !memcmp(head + pe, "PE\0\0", 4))
+            ret = (head[pe + 24 + 68] | head[pe + 24 + 69] << 8) == IMAGE_SUBSYSTEM_WINDOWS_CUI;
+    }
+    CloseHandle(f);
+    return ret;
+}
+
 BOOL app_launch_target(const app_t *a, WCHAR *out, int cch)
 {
     WCHAR version[64], icon[MAX_PATH];
     out[0] = 0;
     if (a->tier == TIER_OURS || a->tier == TIER_LINUX) return FALSE;
     if (find_installed_entry(a->detect_name, version, ARRAYSIZE(version), icon, ARRAYSIZE(icon))
-        && icon[0] && icon_program(a, icon, out, cch)) return TRUE;
+        && icon[0] && icon_program(a, icon, out, cch)) {
+#ifndef SG_MUTANT_CONSOLEICON
+        /* the icon is a console program -- Android Studio's entry shows its console launcher
+         * studio.exe, whose Open was a terminal window beside the IDE; its Start shortcut starts
+         * studio64.exe -- and the app has its own shortcut in Start: that, as Start would */
+        WCHAR lnk[MAX_PATH];
+        if (exe_is_console(out)) {
+            start_shortcut(a, lnk, MAX_PATH);
+            if (lnk[0]) lstrcpynW(out, lnk, cch);
+        }
+#endif
+        return TRUE;
+    }
     start_shortcut(a, out, cch);
     if (out[0]) return TRUE;
     /* neither: the program in its own folder (AIMP's entry shows no icon, and
@@ -1108,6 +1138,53 @@ static BOOL make_link(const WCHAR *lnk, const WCHAR *target)
     return ok;
 }
 
+/* A portable app's folder on PATH (the person's, or the machine's for Scope machine), as winget makes a
+ * portable package's command reachable (its Links folder, or the package's own folder where it cannot
+ * make links): Ninja, put in its folder, was "not found" by CMake and every console -- the program was
+ * there and nothing could start it by name. Uninstall takes the folder off PATH again. Programs started
+ * afterwards see it (explorer takes the change on WM_SETTINGCHANGE "Environment"). */
+static void portable_path(HKEY root, const WCHAR *dir, BOOL add)
+{
+    const WCHAR *sub = root == HKEY_LOCAL_MACHINE ? L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment" : L"Environment";
+    WCHAR *old = NULL, *now = NULL, *tok, *ctx;
+    DWORD type = REG_EXPAND_SZ, cb = 0;
+    size_t cap;
+    BOOL had = FALSE, changed = FALSE;
+    HKEY key;
+#ifdef SG_MUTANT_NOPORTABLEPATH
+    return;
+#endif
+    if (RegCreateKeyExW(root, sub, 0, NULL, 0, KEY_READ | KEY_WRITE, NULL, &key, NULL)) return;
+    if (!RegQueryValueExW(key, L"Path", NULL, &type, NULL, &cb) && (type == REG_SZ || type == REG_EXPAND_SZ) &&
+        (old = calloc(cb / sizeof(WCHAR) + 2, sizeof(WCHAR))) && RegQueryValueExW(key, L"Path", NULL, NULL, (BYTE *)old, &cb)) {
+        free(old); old = NULL;
+    }
+    if (!old) type = REG_EXPAND_SZ;
+    cap = (old ? lstrlenW(old) : 0) + lstrlenW(dir) + 3;
+    if (!(now = calloc(cap, sizeof(WCHAR)))) goto done;
+    /* every entry but this folder, in order */
+    for (tok = old; tok && *tok; tok = ctx) {
+        if ((ctx = wcschr(tok, L';'))) *ctx++ = 0;
+        else ctx = tok + lstrlenW(tok);
+        if (!*tok) continue;
+        if (!lstrcmpiW(tok, dir)) { had = TRUE; if (!add) { changed = TRUE; continue; } }
+        if (now[0]) lstrcatW(now, L";");
+        lstrcatW(now, tok);
+    }
+    if (add && !had) {
+        if (now[0]) lstrcatW(now, L";");
+        lstrcatW(now, dir);
+        changed = TRUE;
+    }
+    if (changed) {
+        RegSetValueExW(key, L"Path", 0, type, (const BYTE *)now, (DWORD)((lstrlenW(now) + 1) * sizeof(WCHAR)));
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"Environment", SMTO_ABORTIFHUNG, 2000, NULL);
+    }
+done:
+    free(old); free(now);
+    RegCloseKey(key);
+}
+
 static BOOL install_portable(package_t *p, const app_t *a, BOOL machine, WCHAR *err, int cch)
 {
     WCHAR base[MAX_PATH], prog[MAX_PATH], rel[MAX_PATH], path[MAX_PATH], sub[300], cmd[2048], sys[MAX_PATH], date[16], *c;
@@ -1210,6 +1287,7 @@ static BOOL install_portable(package_t *p, const app_t *a, BOOL machine, WCHAR *
     RegSetValueExW(key, L"NoRepair", 0, REG_DWORD, (const BYTE *)&one, sizeof(one));
     if (now.s) RegSetValueExW(key, L"SgStoreFiles", 0, REG_MULTI_SZ, (const BYTE *)now.s, (DWORD)((now.n + 1) * sizeof(WCHAR)));
     RegCloseKey(key);
+    portable_path(root, base, TRUE);
     /* the machine's app is in everyone's Start (the person's own Start shortcut is the store's, later) */
     if (root == HKEY_LOCAL_MACHINE && a && SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_COMMON_PROGRAMS | CSIDL_FLAG_CREATE, NULL, 0, path))) {
         WCHAR nm[128];
@@ -1303,6 +1381,7 @@ int app_portable_uninstall(const WCHAR *root_name, const WCHAR *leaf)
 #ifndef SG_MUTANT_ENTRYFIRST
     if (left) return SYS_FAILED;
 #endif
+    portable_path(root, dir, FALSE);
     return RegDeleteKeyW(root, sub) ? SYS_FAILED : SYS_OK;
 }
 

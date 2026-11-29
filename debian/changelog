@@ -1,3 +1,24 @@
+sg-shell (0.1.0-344) unstable; urgency=medium
+
+  * SG Store: developer tools the devtools1 walk found working (ledger
+    i1139): .NET SDK 10, Go, Rust (rustup; wine-sg 10.0-1245), Ninja,
+    MariaDB Server with its service (SERVICENAME=MariaDB, as its setup
+    does by default; wine-sg 10.0-1250), IntelliJ IDEA (JetBrains' unified
+    2025.3+ build), Android Studio, Visual Studio Build Tools 2022 (Scope
+    machine, the C++ workload: cl.exe and MSBuild from its Developer Command
+    Prompt).
+  * SG Store: Open starts an app's Start shortcut when the program its
+    Uninstall entry shows as its icon is a console program (Android
+    Studio's bin\studio.exe opened a terminal window beside the IDE; its
+    shortcut starts studio64.exe). Gate store-check (0Q), mutant
+    CONSOLEICON; the cached-installer case uses a windowed stand-in.
+  * SG Store: a portable app's folder goes on PATH (the person's, or the
+    machine's for Scope machine) and off it at uninstall, as winget makes a
+    portable command reachable: CMake -G Ninja could not find Ninja.
+    Gate store-portable-check F, mutant NOPORTABLEPATH.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Sat, 28 Nov 2026 16:15:50 -0800
+
 sg-shell (0.1.0-343) unstable; urgency=medium
 
   * shellfix2 (ledger i0756): clipboard history, Win+V, as Windows 10/11
