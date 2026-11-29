@@ -1,3 +1,12 @@
+sg-shell (0.1.0-345) unstable; urgency=medium
+
+  * SG Store: MSYS2 (entry 373, devtools2, ledger i1136; needs wine-sg
+    10.0-1260: its first run hung on dirmngr, its uninstaller's self-delete
+    script failed for standard users). Removed quietly with Qt IFW's
+    "pr --confirm-command" in place of its --start-uninstaller window.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Sat, 28 Nov 2026 18:40:00 -0800
+
 sg-shell (0.1.0-344) unstable; urgency=medium
 
   * SG Store: developer tools the devtools1 walk found working (ledger

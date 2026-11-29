@@ -6090,6 +6090,18 @@ Windows Registry Editor Version 5.00
 "Scope"="machine"
 "InstallArgs"="--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\373]
+"Name"="MSYS2"
+"Publisher"="The MSYS2 Developers"
+"Description"="A Unix-like shell, pacman and GCC/Clang toolchains (UCRT64, CLANG64, MINGW64) for building Windows programs."
+"Category"="Development"
+"Colour"=dword:00000000
+"Tier"="windows"
+"Source"="winget:MSYS2.MSYS2"
+"DetectName"="MSYS2"
+"UninstallArgs"="=pr --confirm-command"
+"Icon"="https://www.msys2.org/favicon.ico"
+
 ; App package frameworks Windows comes with, which app packages' winget
 ; manifests leave out: when PackageManager says one is missing (0x80073CF3,
 ; "Provide the framework NAME"), the store installs its winget package and
