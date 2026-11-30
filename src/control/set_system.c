@@ -1819,7 +1819,7 @@ BOOL set_cmd_storage(int id, int code, HWND ctl)
 
 /* ---- Multitasking ------------------------------------------------------------------------------- */
 static const WCHAR ADVANCED[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
-enum { CMD_SNAP = CMD_PAGE_FIRST + 1, CMD_VD_TASKBAR, CMD_VD_ALTTAB };
+enum { CMD_SNAP = CMD_PAGE_FIRST + 1, CMD_VD_TASKBAR, CMD_VD_ALTTAB, CMD_SNAPASSIST };
 
 void set_build_multitask(void)
 {
@@ -1829,6 +1829,9 @@ void set_build_multitask(void)
     y = st_head(y, L"Snap windows");
     reg_sz(HKEY_CURRENT_USER, L"Control Panel\\Desktop", L"WindowArrangementActive", v, ARRAYSIZE(v));
     st_toggle(&y, L"Arrange windows automatically by dragging them to the sides or corners of the screen", v[0] != L'0', CMD_SNAP);
+    /* Snap Assist (wine-sg 9025): the other half offers the other windows */
+    st_checkbox(&y, L"When I snap a window, show what I can snap next to it",
+                reg_dword(HKEY_CURRENT_USER, ADVANCED, L"SnapAssist", 1) != 0, CMD_SNAPASSIST);
     y = st_head(y, L"Virtual desktops");
     st_combo(&y, L"On the taskbar, show windows that are open on", scope, 2,
              reg_dword(HKEY_CURRENT_USER, ADVANCED, L"VirtualDesktopTaskbarFilter", 1) ? 0 : 1, CMD_VD_TASKBAR);
@@ -1843,6 +1846,11 @@ BOOL set_cmd_multitask(int id, int code, HWND ctl)
     case CMD_SNAP:
         reg_set_sz(HKEY_CURRENT_USER, L"Control Panel\\Desktop", L"WindowArrangementActive", st_checked(ctl) ? L"1" : L"0");
         SystemParametersInfoW(SPI_SETWINARRANGING, st_checked(ctl), NULL, SPIF_SENDCHANGE);
+        return TRUE;
+    case CMD_SNAPASSIST:
+#ifndef SG_MUTANT_SNAPASSIST_SETTING_STILL
+        reg_set_dword(HKEY_CURRENT_USER, ADVANCED, L"SnapAssist", st_checked(ctl));
+#endif
         return TRUE;
     case CMD_VD_TASKBAR: case CMD_VD_ALTTAB:
         if (code == CBN_SELCHANGE) {

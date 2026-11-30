@@ -314,7 +314,11 @@ test-rotation: build
 	sh test/rotation-check.sh
 
 # The Project pane, Win+P (ms-settings-displays-topology:projection; test/project-check.sh).
-.PHONY: test-project test-clipboard
+.PHONY: test-project test-clipboard test-multitask
+# Settings > Multitasking: Snap Assist's box (test/multitask-check.sh).
+test-multitask: build
+	sh test/multitask-check.sh
+
 # Clipboard history, Win+V (sg-clipboard, Settings > System > Clipboard; test/clipboard-check.sh).
 test-clipboard: build
 	sh test/clipboard-check.sh
@@ -492,6 +496,7 @@ test: build
 	@sh test/dictate-linux-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/emoji-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/clipboard-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
+	@sh test/multitask-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/timezone-auto-test.sh
 	@sh test/location-check.sh
 	@sh test/control-check.sh

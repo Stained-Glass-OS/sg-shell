@@ -1,3 +1,13 @@
+sg-shell (0.1.0-347) unstable; urgency=medium
+
+  * shellfix2 (ledger i0759 walk): Settings > System > Multitasking has
+    "When I snap a window, show what I can snap next to it" (Snap Assist,
+    wine-sg 9025; Explorer\Advanced SnapAssist, on until turned off), as
+    Windows 10's. test/multitask-check.sh (new, make test-multitask);
+    mutant SG_MUTANT_SNAPASSIST_SETTING_STILL.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 30 Nov 2026 14:03:20 -0800
+
 sg-shell (0.1.0-346) unstable; urgency=medium
 
   * TreeSize Free (Store 154) usable: it opens in its menu-and-toolbar
