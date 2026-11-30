@@ -39,6 +39,10 @@
 #                            current one is checked and their keyring
 #                            re-encrypted (sg-password-change, sg-session)
 #   user-remove NAME keep|delete
+#   network-signin NAME on|off PASSWORD
+#                            other PCs may sign in as NAME to this PC's shared
+#                            folders (on: NAME's password, checked; Samba keeps
+#                            its NT hash and it follows password changes) or not
 #   timezone AREA/CITY                 (and "automatically" off)
 #   timezone-auto on|off                Set time zone automatically (sg-timezone-auto)
 #   location on|off                     the device's location switch: GeoClue runs
@@ -365,6 +369,7 @@ def op_user_password(args):
     account_name(name)
     local_account(name)
     must(["chpasswd"], "The password could not be changed", stdin="%s:%s\n" % (name, password(pw)))
+    network_password_follows(name, pw)
     return []
 
 
@@ -396,6 +401,7 @@ def op_user_password_own(args):
     out = (r.stdout or "").strip().splitlines()
     first = out[0] if out else ""
     if r.returncode == 0 and first == "OK":
+        network_password_follows(name, new)
         return []
     if first == "FAIL current":
         raise Refused("The current password is incorrect.")
@@ -415,6 +421,7 @@ def op_user_remove(args):
     if signed_in(name):
         raise Refused("%s is signed in. They must sign out before the account can be removed." % name)
     must(["userdel"] + (["-r"] if how == "delete" else []) + [name], "The account could not be removed")
+    network_signin_drop(name)
     return []
 
 
@@ -1909,22 +1916,180 @@ def shares_write(shares):
             if k in opts:
                 text += "   %s = %s\n" % (k, opts[k])
     write_root_file(SHARES_CONF, text)
-    try:
-        with open(SMB_CONF, encoding="utf-8") as f:
-            conf = f.read()
-    except FileNotFoundError:
-        raise Refused("File sharing (Samba) is not installed.")
-    if "include = %s" % SHARES_CONF not in conf:
-        conf = conf.rstrip("\n") + "\n\n# Stained Glass OS: the folders shared from File Explorer\n" \
-               "include = %s\n" % SHARES_CONF
-        write_root_file(SMB_CONF, conf)
-    run(["smbcontrol", "smbd", "reload-config"])
+    server = sharing_server()
+    if server != "fileshare":
+        try:
+            with open(SMB_CONF, encoding="utf-8") as f:
+                conf = f.read()
+        except FileNotFoundError:
+            raise Refused("File sharing (Samba) is not installed.")
+        if "include = %s" % SHARES_CONF not in conf:
+            conf = conf.rstrip("\n") + "\n\n# Stained Glass OS: the folders shared from File Explorer\n" \
+                   "include = %s\n" % SHARES_CONF
+            write_root_file(SMB_CONF, conf)
+    sharing_reload(server)
+
+
+# Which server serves the shares (decide1, David 2026-11-28: "smbd runs when something is shared,
+# as Windows' Server service"). An smbd the machine already runs (an administrator's own Samba, a
+# domain member's) keeps serving them through smb.conf's include, as before. Otherwise sharing a
+# folder starts File Sharing (sg-fileshare.service: smbd with a configuration of our own,
+# FILESHARE_CONF -- this PC's accounts only, no guests, no printers, no home folders, SMB 2 and
+# later on TCP 445 alone), and taking the last share away stops it. The firewall's File and Printer
+# Sharing group lets 445 in on Private and Domain networks only; Public stays closed. A domain
+# controller's Samba (samba-ad-dc) is its own: there sharing waits for smbd as before.
+FILESHARE = "sg-fileshare.service"
+FILESHARE_CONF = "/etc/samba/stained-glass-server.conf"
+SMBD = "/usr/sbin/smbd"
+if TEST:
+    FILESHARE_CONF = os.environ.get("SG_ADMIN_FILESHARE_CONF", FILESHARE_CONF)
+    SMBD = os.environ.get("SG_ADMIN_SMBD", SMBD)
+
+
+def active(unit):
+    return run(["systemctl", "is-active", "--quiet", unit]).returncode == 0
+
+
+def sharing_server():
+    """"smbd" (the machine's own Samba), "fileshare" (ours), or None (sharing is off)"""
+    if os.environ.get("SG_MUTANT_SHARE_IGNORES_SERVER") == "1":
+        return "smbd"
+    if active("smbd.service"):
+        return "smbd"
+    if active(FILESHARE):
+        return "fileshare"
+    return None
 
 
 def sharing_on():
-    if os.environ.get("SG_MUTANT_SHARE_IGNORES_SERVER") == "1":
-        return True
-    return run(["systemctl", "is-active", "--quiet", "smbd.service"]).returncode == 0
+    return sharing_server() is not None
+
+
+def fileshare_conf_write():
+    group = "WORKGROUP"
+    try:
+        with open(SMB_CONF, encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r"\s*workgroup\s*=\s*([A-Za-z0-9._-]{1,15})\s*$", line)
+                if m:
+                    group = m.group(1)
+                    break
+    except OSError:
+        pass
+    write_root_file(FILESHARE_CONF,
+        "# Stained Glass OS: File Sharing (sg-fileshare.service), written by sg-admind when a\n"
+        "# folder is shared. This PC's accounts that allowed network sign-in (Settings > Accounts >\n"
+        "# Sign-in options) reach the shares with their password; nobody else, no guests.\n"
+        "[global]\n"
+        "   workgroup = %s\n"
+        "   server string = Stained Glass OS\n"
+        "   server role = standalone server\n"
+        "   security = user\n"
+        "   passdb backend = tdbsam\n"
+        "   map to guest = never\n"
+        "   restrict anonymous = 2\n"
+        "   usershare max shares = 0\n"
+        "   load printers = no\n"
+        "   printcap name = /dev/null\n"
+        "   disable spoolss = yes\n"
+        "   disable netbios = yes\n"
+        "   smb ports = 445\n"
+        "   server min protocol = SMB2_10\n"
+        "   ntlm auth = ntlmv2-only\n"
+        "   pid directory = /run/stained-glass-fileshare\n"
+        "   logging = file\n"
+        "   log file = /var/log/samba/stained-glass-fileshare.log\n"
+        "   max log size = 1000\n"
+        "include = %s\n" % (group, SHARES_CONF))
+
+
+def sharing_start():
+    """the first share: File Sharing starts (and starts at boot), unless another Samba serves"""
+    if sharing_on():
+        return
+    if role() == "dc" or not os.path.exists(SMBD):
+        raise Refused("File and printer sharing is turned off.")
+    fileshare_conf_write()
+    must(["systemctl", "enable", "--now", FILESHARE], "File and printer sharing could not be turned on")
+
+
+def sharing_reload(server):
+    if server == "fileshare":
+        run(["systemctl", "reload", FILESHARE])
+    elif server == "smbd":
+        run(["smbcontrol", "smbd", "reload-config"])
+
+
+# Network sign-in (decide1, David 2026-11-28): Samba keeps an NT hash of the password of each person
+# who chooses to let other PCs sign in as them (Windows uses the account password itself; Samba
+# cannot read the system's). A person turns it on with their password (checked by PAM); it follows
+# their password changes and resets, and goes with the account. Nobody else has one; the list of
+# who has (names only) is NETWORK_USERS, for Settings.
+NETWORK_USERS = "/var/lib/stained-glass/sharing/network-users"
+PAMCHECK = "/usr/libexec/stained-glass/sg-rdp-pamcheck"
+if TEST:
+    NETWORK_USERS = os.environ.get("SG_ADMIN_NETWORK_USERS", NETWORK_USERS)
+    PAMCHECK = os.environ.get("SG_ADMIN_PAMCHECK", PAMCHECK)
+
+
+def network_users():
+    try:
+        with open(NETWORK_USERS, encoding="utf-8") as f:
+            return [l.strip() for l in f if l.strip()]
+    except OSError:
+        return []
+
+
+def network_users_write(names):
+    write_root_file(NETWORK_USERS, "".join("%s\n" % n for n in sorted(set(names))))
+
+
+def smbpasswd_set(name, pw):
+    if not os.path.exists(FILESHARE_CONF):
+        fileshare_conf_write()
+    must(["smbpasswd", "-c", FILESHARE_CONF, "-s", "-a", name],
+         "Network sign-in could not be set up", stdin="%s\n%s\n" % (pw, pw))
+
+
+def network_password_follows(name, pw):
+    """a password change or reset: the network password follows, for a person who has one"""
+    if name in network_users():
+        try:
+            smbpasswd_set(name, pw)
+        except Refused as e:
+            log("network password of %s not updated: %s" % (name, e))
+
+
+def network_signin_drop(name):
+    if name in network_users():
+        run(["smbpasswd", "-c", FILESHARE_CONF if os.path.exists(FILESHARE_CONF) else SMB_CONF, "-x", name])
+        network_users_write([n for n in network_users() if n != name])
+
+
+def op_network_signin(args):
+    """network-signin NAME on|off PASSWORD: other PCs may sign in as NAME (on, with NAME's
+    password, checked) to this PC's shares, or no longer (off; the password is not needed)."""
+    name, how, pw = args
+    account_name(name)
+    local_account(name)
+    if how == "off":
+        network_signin_drop(name)
+        log("network sign-in off for %s" % name)
+        return []
+    if how != "on":
+        raise Refused("Choose on or off.")
+    if not pw or len(pw) > 256 or any(c in pw for c in "\n\r\0"):
+        raise Refused("The password is incorrect.")
+    if os.environ.get("SG_MUTANT_NETSIGNIN_NO_CHECK") != "1":
+        r = run([PAMCHECK], stdin="%s\0%s\0" % (name, pw), timeout=30)
+        if r.returncode != 0 or (r.stdout or "").strip() != "OK":
+            raise Refused("The password is incorrect.")
+    if not os.path.exists(SMBD):
+        raise Refused("File sharing (Samba) is not installed.")
+    smbpasswd_set(name, pw)
+    network_users_write(network_users() + [name])
+    log("network sign-in on for %s" % name)
+    return []
 
 
 def op_share_add(args):
@@ -1939,10 +2104,13 @@ def op_share_add(args):
         raise Refused("The number of users is not valid.")
     if access not in SHARE_ACCESS:
         raise Refused("The permission is not valid.")
-    if not os.path.exists(SMB_CONF):
+    if not os.path.exists(SMB_CONF) and not os.path.exists(SMBD):
         raise Refused("File sharing (Samba) is not installed.")
-    if not sharing_on():
-        raise Refused("File and printer sharing is turned off.")
+    if os.environ.get("SG_MUTANT_SHARE_NO_START") == "1":
+        if not sharing_on():
+            raise Refused("File and printer sharing is turned off.")
+    else:
+        sharing_start()
     shares = shares_read()
     if any(n.lower() == name.lower() for n, _ in shares):
         raise Refused("The share name is already in use.")
@@ -1967,6 +2135,9 @@ def op_share_remove(args):
         raise Refused("The share does not exist.")
     shares_write(kept)
     log("stopped sharing %s" % name)
+    if not kept and sharing_server() == "fileshare" and os.environ.get("SG_MUTANT_FILESHARE_STAYS") != "1":
+        run(["systemctl", "disable", "--now", FILESHARE])
+        log("File Sharing stopped: nothing is shared")
     return []
 
 
@@ -1979,6 +2150,7 @@ OPS = {
     "user-password": (op_user_password, 2),
     "user-password-own": (op_user_password_own, 3),
     "user-remove": (op_user_remove, 2),
+    "network-signin": (op_network_signin, 3),
     "timezone": (op_timezone, 1),
     "timezone-auto": (op_timezone_auto, 1),
     "location": (op_location, 1),
@@ -2007,7 +2179,7 @@ OPS = {
     "share-remove": (op_share_remove, 1),
 }
 # how many of the last fields are passwords (never logged)
-SECRET = {"join-domain": 1, "user-add": 1, "user-password": 1, "user-password-own": 2}
+SECRET = {"join-domain": 1, "user-add": 1, "user-password": 1, "user-password-own": 2, "network-signin": 1}
 
 
 def system_uid():

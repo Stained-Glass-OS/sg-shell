@@ -1,3 +1,33 @@
+sg-shell (0.1.0-349) unstable; urgency=medium
+
+  * decide1 (ledger i0978, David 2026-11-28): folder sharing the Windows way.
+    - Sharing the first folder starts File Sharing (sg-fileshare.service,
+      new: Samba's smbd with a configuration of our own,
+      /etc/samba/stained-glass-server.conf: this PC's accounts only, no
+      guests (map to guest = never, restrict anonymous = 2), no printers, no
+      home folders, SMB 2+ on TCP 445 alone), as Windows' Server service;
+      the last share taken away stops it. An smbd the machine already runs
+      (an administrator's own Samba, a domain member's) serves the shares
+      as before; a domain controller's is left alone. Stained Glass
+      Firewall's File and Printer Sharing group admits 445 on Private and
+      Domain networks only (sg-session 0.1.0-317 keeps the Domain
+      Controller group off other PCs). Verified in a VM: Public refused,
+      Private + network sign-in reads the share, guests refused.
+    - Network sign-in: sg-admind network-signin NAME on|off PASSWORD keeps a
+      Samba NT hash only for a person who turns it on with their password
+      (checked by PAM, sg-rdp-pamcheck); it follows their password changes
+      and resets and goes with the account; the password is never logged.
+      Settings > Accounts > Sign-in options > Network access: "Let other PCs
+      sign in as me to folders shared from this PC" (asks for the password).
+    test/admind-check.sh: File Sharing started/stopped, its configuration,
+    network sign-in (mutants SG_MUTANT_SHARE_NO_START,
+    SG_MUTANT_FILESHARE_STAYS, SG_MUTANT_NETSIGNIN_NO_CHECK).
+  * test/winefonts-probe.c reads the family from the font file's own name
+    table (DirectWrite's face of an alias carries the alias's name, 7006,
+    which made the probe pass for the alias in a real prefix).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 30 Nov 2026 17:00:00 -0800
+
 sg-shell (0.1.0-348) unstable; urgency=medium
 
   * decide1 (ledger i1134, David 2026-11-28): the fonts Windows programs ask

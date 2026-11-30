@@ -1,0 +1,26 @@
+# File Sharing: Samba's smbd serving the folders shared from File Explorer
+# (Advanced Sharing, NetShareAdd), as Windows' Server service does. Not
+# enabled by the package: sg-admind enables and starts it when the first
+# folder is shared and stops it when the last share goes (decide1, David
+# 2026-11-28). Its configuration is our own (written by sg-admind): this PC's
+# accounts that allowed network sign-in, no guests, no printers, no home
+# folders, SMB 2 and later on TCP 445 alone. Stained Glass Firewall's File
+# and Printer Sharing group lets 445 in on Private and Domain networks only.
+[Unit]
+Description=Stained Glass File Sharing (Samba smbd)
+Documentation=man:smbd(8)
+After=network.target sg-firewall.service
+Conflicts=smbd.service samba-ad-dc.service
+ConditionPathExists=/etc/samba/stained-glass-server.conf
+
+[Service]
+Type=notify
+NotifyAccess=all
+ExecStart=/usr/sbin/smbd --foreground --no-process-group --configfile=/etc/samba/stained-glass-server.conf
+ExecReload=/bin/kill -HUP $MAINPID
+RuntimeDirectory=stained-glass-fileshare
+LimitNOFILE=16384
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

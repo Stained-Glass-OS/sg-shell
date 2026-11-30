@@ -13,7 +13,7 @@ enum {
     CMD_PASSWORD = SHIELD_ID(CMD_PAGE_FIRST + 1), CMD_TYPE_ME = SHIELD_ID(CMD_PAGE_FIRST + 2),
     CMD_ADD = SHIELD_ID(CMD_PAGE_FIRST + 3), CMD_CHTYPE = SHIELD_ID(CMD_PAGE_FIRST + 4), CMD_REMOVE = SHIELD_ID(CMD_PAGE_FIRST + 5),
     CMD_REQUIRE = CMD_PAGE_FIRST + 6, CMD_SHOWDETAILS = CMD_PAGE_FIRST + 7, CMD_MANAGE = CMD_PAGE_FIRST + 8,
-    CMD_OTHERS = CMD_PAGE_FIRST + 9, CMD_PICK = CMD_PAGE_FIRST + 100,
+    CMD_OTHERS = CMD_PAGE_FIRST + 9, CMD_NETSIGNIN = SHIELD_ID(CMD_PAGE_FIRST + 10), CMD_PICK = CMD_PAGE_FIRST + 100,
 };
 static int g_pick = -1;
 static WCHAR g_pick_name[64];
@@ -53,6 +53,23 @@ void set_build_yourinfo(void)
     st_link(&y, L"Manage my account in Control Panel", CMD_MANAGE);
 }
 
+/* Network sign-in (decide1): whether other PCs may sign in as this person to the folders this PC
+ * shares -- sg-admind lists who allowed it (names only) */
+static BOOL network_signin_on(const WCHAR *name)
+{
+    char *text = read_unix_file("/var/lib/stained-glass/sharing/network-users", NULL), *line, *next;
+    char want[128];
+    BOOL on = FALSE;
+    if (!text) return FALSE;
+    WideCharToMultiByte(CP_UTF8, 0, name, -1, want, sizeof(want), NULL, NULL);
+    for (line = text; line && *line && !on; line = next) {
+        if ((next = strchr(line, '\n'))) *next++ = 0;
+        if (!strcmp(line, want)) on = TRUE;
+    }
+    free(text);
+    return on;
+}
+
 void set_build_signin(void)
 {
     static const WCHAR *const req[] = { L"When PC wakes up from sleep", L"Never" };
@@ -70,6 +87,11 @@ void set_build_signin(void)
     y = st_head(y, L"Privacy");
     st_toggle(&y, L"Show account details such as my name on the sign-in screen",
               reg_dword(HKEY_CURRENT_USER, L"Software\\Stained Glass\\SignIn", L"ShowDetails", 1) != 0, CMD_SHOWDETAILS);
+    if (domain) return;
+    y = st_head(y, L"Network access");
+    y = st_para(y, L"Other PCs on the network can sign in as you, with your password, to reach the folders this PC "
+                   L"shares. Turning this on asks for your password.");
+    st_toggle(&y, L"Let other PCs sign in as me to folders shared from this PC", network_signin_on(name), CMD_NETSIGNIN);
 }
 
 void set_build_otherusers(void)
@@ -119,6 +141,10 @@ BOOL set_cmd_accounts(int id, int code, HWND ctl)
     case CMD_REQUIRE:
         if (code == CBN_SELCHANGE)
             reg_set_dword(HKEY_CURRENT_USER, L"Software\\Stained Glass\\SignIn", L"RequireOnWake", SendMessageW(ctl, CB_GETCURSEL, 0, 0) == 0);
+        return TRUE;
+    case CMD_NETSIGNIN:
+        acc_elevate(st_checked(ctl) ? L"network-signin-on" : L"network-signin-off", name);
+        refresh_page();
         return TRUE;
     case CMD_SHOWDETAILS: reg_set_dword(HKEY_CURRENT_USER, L"Software\\Stained Glass\\SignIn", L"ShowDetails", st_checked(ctl)); return TRUE;
     }

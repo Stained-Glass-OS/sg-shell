@@ -50,6 +50,9 @@ override_dh_auto_install:
 	install -D -m0644 admin/apt-vendors/mozilla.pref debian/sg-shell/usr/share/stained-glass/apt-vendors/mozilla.pref
 	install -D -m0644 admin/sg-admind.service debian/sg-shell/usr/lib/systemd/system/sg-admind.service
 	install -D -m0644 admin/sg-admind.path debian/sg-shell/usr/lib/systemd/system/sg-admind.path
+	# File Sharing (smbd for the folders shared from File Explorer): enabled by
+	# sg-admind with the first share, not by the package
+	install -D -m0644 admin/sg-fileshare.service debian/sg-shell/usr/lib/systemd/system/sg-fileshare.service
 	install -D -m0644 admin/sg-admind.tmpfiles debian/sg-shell/usr/lib/tmpfiles.d/sg-admind.conf
 	# Set time zone automatically (Settings > Date & time): at boot and every
 	# six hours, while it is on

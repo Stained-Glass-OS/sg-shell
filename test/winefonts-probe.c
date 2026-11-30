@@ -12,19 +12,68 @@
 #include <stdio.h>
 #include <dwrite_3.h>
 
-static int check_dwrite( IDWriteFactory *factory, IDWriteFontCollection *sys, const WCHAR *family )
+/* the family (name 1, Windows platform, English) in a name table */
+static int family_from_name_table( const BYTE *p, DWORD size, WCHAR *out, int max )
+{
+    int i, n, strings;
+
+    if (size < 6) return 0;
+    n = (p[2] << 8) | p[3];
+    strings = (p[4] << 8) | p[5];
+    for (i = 0; i < n && 6 + 12 * (i + 1) <= (int)size; i++)
+    {
+        const BYTE *r = p + 6 + 12 * i;
+        int plat = (r[0] << 8) | r[1], lang = (r[4] << 8) | r[5], id = (r[6] << 8) | r[7];
+        int len = (r[8] << 8) | r[9], off = (r[10] << 8) | r[11], j;
+        if (plat != 3 || id != 1 || lang != 0x409 || strings + off + len > (int)size) continue;
+        for (j = 0; j < len / 2 && j < max - 1; j++)
+            out[j] = (p[strings + off + 2 * j] << 8) | p[strings + off + 2 * j + 1];
+        out[j] = 0;
+        return 1;
+    }
+    return 0;
+}
+
+/* what Chromium's renderer reads: the family in the font FILE itself (its own name table, read from
+ * the file's bytes -- not DirectWrite's idea of the face, which may carry an alias's name, 7006) */
+static int file_family( const WCHAR *path, WCHAR *out, int max )
+{
+    HANDLE f = CreateFileW( path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL );
+    DWORD size, got, i, ntables;
+    BYTE *p;
+    int ok = 0;
+
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    size = GetFileSize( f, NULL );
+    if (size < 12 || size > 64 << 20 || !(p = malloc( size ))) { CloseHandle( f ); return 0; }
+    if (ReadFile( f, p, size, &got, NULL ) && got == size)
+    {
+        ntables = (p[4] << 8) | p[5];
+        for (i = 0; i < ntables && 12 + 16 * (i + 1) <= size; i++)
+        {
+            const BYTE *t = p + 12 + 16 * i;
+            DWORD off = (t[8] << 24) | (t[9] << 16) | (t[10] << 8) | t[11];
+            DWORD len = (t[12] << 24) | (t[13] << 16) | (t[14] << 8) | t[15];
+            if (memcmp( t, "name", 4 ) || off + len > size) continue;
+            ok = family_from_name_table( p + off, len, out, max );
+            break;
+        }
+    }
+    free( p );
+    CloseHandle( f );
+    return ok;
+}
+
+static int check_dwrite( IDWriteFontCollection *sys, const WCHAR *family )
 {
     IDWriteFontFamily *fam = NULL;
     IDWriteFont *font = NULL;
     IDWriteFontFace *face = NULL;
-    IDWriteFontFile *file = NULL, *own = NULL;
+    IDWriteFontFile *file = NULL;
     IDWriteFontFileLoader *loader = NULL;
     IDWriteLocalFontFileLoader *local = NULL;
-    IDWriteFontFace *ownface = NULL;
-    IDWriteFontFace3 *face3 = NULL;
-    IDWriteLocalizedStrings *names = NULL;
     const void *key;
-    UINT32 keysize, count = 1, index, len;
+    UINT32 keysize, count = 1, index;
     BOOL exists = FALSE;
     WCHAR path[MAX_PATH], name[256] = L"";
     int ok = 0;
@@ -47,25 +96,14 @@ static int check_dwrite( IDWriteFactory *factory, IDWriteFontCollection *sys, co
         printf( "FAIL %ls: DirectWrite: the font is not a local file\n", family );
         goto done;
     }
-    /* the renderer's side: the file alone, its own family */
-    if (FAILED(IDWriteFactory_CreateFontFileReference( factory, path, NULL, &own )) ||
-        FAILED(IDWriteFactory_CreateFontFace( factory, IDWriteFontFace_GetType( face ), 1, &own,
-                                               IDWriteFontFace_GetIndex( face ), DWRITE_FONT_SIMULATIONS_NONE, &ownface )) ||
-        FAILED(IDWriteFontFace_QueryInterface( ownface, &IID_IDWriteFontFace3, (void **)&face3 )) ||
-        FAILED(IDWriteFontFace3_GetFamilyNames( face3, &names )))
+    if (!file_family( path, name, ARRAYSIZE(name) ))
     {
-        printf( "FAIL %ls: DirectWrite: cannot read %ls\n", family, path );
+        printf( "FAIL %ls: DirectWrite: cannot read the name table of %ls\n", family, path );
         goto done;
     }
-    if (SUCCEEDED(IDWriteLocalizedStrings_GetStringLength( names, 0, &len )) && len < ARRAYSIZE(name))
-        IDWriteLocalizedStrings_GetString( names, 0, name, ARRAYSIZE(name) );
     ok = !wcscmp( name, family );
     printf( "%s %ls: DirectWrite: file %ls says family \"%ls\"\n", ok ? "PASS" : "FAIL", family, path, name );
 done:
-    if (names) IDWriteLocalizedStrings_Release( names );
-    if (face3) IDWriteFontFace3_Release( face3 );
-    if (ownface) IDWriteFontFace_Release( ownface );
-    if (own) IDWriteFontFile_Release( own );
     if (local) IDWriteLocalFontFileLoader_Release( local );
     if (loader) IDWriteFontFileLoader_Release( loader );
     if (file) IDWriteFontFile_Release( file );
@@ -75,29 +113,16 @@ done:
     return ok;
 }
 
-/* the family in the selected face's own name table (name 1, Windows platform, English) */
+/* the family in the selected face's own name table */
 static int name_table_family( HDC hdc, WCHAR *out, int max )
 {
     DWORD size = GetFontData( hdc, 0x656d616e /* 'name' */, 0, NULL, 0 );
     BYTE *p;
-    int i, n, strings, found = 0;
+    int found;
 
     if (size == GDI_ERROR || size < 6 || !(p = malloc( size ))) return 0;
     GetFontData( hdc, 0x656d616e, 0, p, size );
-    n = (p[2] << 8) | p[3];
-    strings = (p[4] << 8) | p[5];
-    for (i = 0; i < n && 6 + 12 * (i + 1) <= (int)size; i++)
-    {
-        BYTE *r = p + 6 + 12 * i;
-        int plat = (r[0] << 8) | r[1], lang = (r[4] << 8) | r[5], id = (r[6] << 8) | r[7];
-        int len = (r[8] << 8) | r[9], off = (r[10] << 8) | r[11], j;
-        if (plat != 3 || id != 1 || lang != 0x409 || strings + off + len > (int)size) continue;
-        for (j = 0; j < len / 2 && j < max - 1; j++)
-            out[j] = (p[strings + off + 2 * j] << 8) | p[strings + off + 2 * j + 1];
-        out[j] = 0;
-        found = 1;
-        break;
-    }
+    found = family_from_name_table( p, size, out, max );
     free( p );
     return found;
 }
@@ -133,7 +158,7 @@ int wmain( int argc, WCHAR **argv )
     for (i = 1; i < argc; i++)
     {
         if (!wcscmp( argv[i], L"-dw" )) { gdi = 0; continue; }
-        if (!check_dwrite( factory, sys, argv[i] )) fails++;
+        if (!check_dwrite( sys, argv[i] )) fails++;
         if (gdi && !check_gdi( argv[i] )) fails++;
     }
     printf( "RESULT: %s\n", fails ? "FAIL" : "PASS" );

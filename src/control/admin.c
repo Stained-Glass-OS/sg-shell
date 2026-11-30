@@ -596,6 +596,37 @@ static int do_user_password(const WCHAR *name, BOOL own)
     return 0;
 }
 
+/* Network sign-in (decide1): other PCs may sign in as the person to the folders this PC shares,
+ * with their password -- Samba keeps its NT hash (sg-admind network-signin), which then follows
+ * their password changes. Turning it on asks for the password, which sg-admind checks. */
+static int do_network_signin(const WCHAR *name, BOOL on)
+{
+    WCHAR pw[257] = L"", err[256] = L"", msg[512], intro[512];
+    if (!on) {
+        const WCHAR *req[] = { L"network-signin", name, L"off", L"" };
+        if (admin_request(req, 4, msg, ARRAYSIZE(msg), 60000)) return 0;
+        message(NULL, L"Network sign-in", msg, TRUE);
+        return 1;
+    }
+    for (;;) {
+        struct form_field f[] = { { L"Password:", pw, ARRAYSIZE(pw), FF_PASSWORD } };
+        BOOL ok;
+        _snwprintf(intro, ARRAYSIZE(intro), L"%ls", err[0] ? err :
+                   L"Other PCs on the network will be able to sign in as you, with this password, to reach the "
+                   L"folders this PC shares. Type your password.");
+        if (!run_form(NULL, L"Network sign-in", intro, f, 1, L"Turn On", TRUE)) break;
+        if (!pw[0]) { lstrcpyW(err, L"Type your password."); continue; }
+        {
+            const WCHAR *req[] = { L"network-signin", name, L"on", pw };
+            ok = admin_request(req, 4, msg, ARRAYSIZE(msg), 60000);
+        }
+        if (!ok) { lstrcpynW(err, msg, ARRAYSIZE(err)); pw[0] = 0; continue; }
+        break;
+    }
+    SecureZeroMemory(pw, sizeof(pw));
+    return 0;
+}
+
 static int do_user_remove(const WCHAR *name)
 {
     WCHAR del[2] = L"0", keep[2] = L"1", title[128], intro[512], msg[512];
@@ -998,6 +1029,8 @@ int admin_main(int argc, WCHAR **argv)
     if (!lstrcmpW(argv[0], L"user-password") && argc > 1) return do_user_password(argv[1], FALSE);
     if (!lstrcmpW(argv[0], L"user-password-own") && argc > 1) return do_user_password(argv[1], TRUE);
     if (!lstrcmpW(argv[0], L"user-remove") && argc > 1) return do_user_remove(argv[1]);
+    if (!lstrcmpW(argv[0], L"network-signin-on") && argc > 1) return do_network_signin(argv[1], TRUE);
+    if (!lstrcmpW(argv[0], L"network-signin-off") && argc > 1) return do_network_signin(argv[1], FALSE);
     if (!lstrcmpW(argv[0], L"timezone")) return do_timezone();
     if (!lstrcmpW(argv[0], L"update-check")) return do_update_check();
     if (!lstrcmpW(argv[0], L"update-sources")) return do_update_sources();
@@ -1050,7 +1083,7 @@ int admin_main(int argc, WCHAR **argv)
  * the gate. A password, where the verb takes one, is read from stdin. */
 int admin_do(int argc, WCHAR **argv)
 {
-    static const WCHAR *const secret[] = { L"join-domain", L"user-add", L"user-password" };
+    static const WCHAR *const secret[] = { L"join-domain", L"user-add", L"user-password", L"network-signin" };
     const WCHAR *fields[8];
     WCHAR pw[2][257] = { L"", L"" }, msg[512];
     int n = 0, i, npw = 0;

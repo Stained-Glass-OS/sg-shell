@@ -1174,17 +1174,83 @@ r=$(ask share-add Other "$T/nowhere" '' 0 read); case "$(first "$r")" in "FAILED
 r=$(ask share-add Other "$T/share dir" 'a%Ub' 0 read); case "$(first "$r")" in "FAILED "*) ;; *) fail "accepted % in a comment: $r";; esac
 r=$(ask share-add Other "$T/share dir" '' 0 write); case "$(first "$r")" in "FAILED "*) ;; *) fail "accepted permission write: $r";; esac
 [ "$(grep -c '^\[' "$c")" = 2 ] && pass "refuses a name in use (any case), bad names, a missing folder, % and bad permissions" || fail "shares now: $(grep '^\[' "$c")"
-# smbd not running: refused as Windows refuses with the Server service stopped (mutant
-# SG_MUTANT_SHARE_IGNORES_SERVER=1 sh test/admind-check.sh must fail here)
-printf '#!/bin/sh\nprintf "%%s %%s |\\n" systemctl "$*" >> "%s"\n[ "$1" = is-active ] && exit 3\nexit 0\n' "$CALLS" > "$B/systemctl"
+# smbd not running (decide1): the first share starts File Sharing (sg-fileshare.service, smbd with
+# our own configuration), the last one taken away stops it; without Samba it is refused as Windows
+# refuses with the Server service stopped. (Mutants SG_MUTANT_SHARE_NO_START=1 and
+# SG_MUTANT_FILESHARE_STAYS=1 sh test/admind-check.sh must fail here.)
+cat > "$B/systemctl" <<EOF
+#!/bin/sh
+printf '%s %s |\n' systemctl "\$*" >> "$CALLS"
+case "\$*" in
+    "is-active --quiet sg-fileshare.service") [ -f "$T/fileshare-on" ] && exit 0; exit 3 ;;
+    "enable --now sg-fileshare.service") : > "$T/fileshare-on" ;;
+    "disable --now sg-fileshare.service") rm -f "$T/fileshare-on" ;;
+    is-active*) exit 3 ;;
+esac
+exit 0
+EOF
 chmod +x "$B/systemctl"
+export SG_ADMIN_FILESHARE_CONF="$T/samba/stained-glass-server.conf" SG_ADMIN_SMBD="$B/smbd" SG_ADMIN_NETWORK_USERS="$T/network-users" \
+    SG_ADMIN_PAMCHECK="$B/pamcheck"
+fs="$T/samba/stained-glass-server.conf"
+printf '#!/bin/sh\nexit 0\n' > "$B/smbd"; chmod +x "$B/smbd"
+: > "$CALLS"
 r=$(ask share-add Third "$T/share dir" '' 0 read)
-[ "$(first "$r")" = "FAILED File and printer sharing is turned off." ] && ! grep -q '^\[Third\]' "$c" \
-    && pass "with smbd not running a share is refused: \"File and printer sharing is turned off.\"" || fail "server off: $r"
+[ "$(first "$r")" = OK ] && grep -q '^\[Third\]' "$c" && grep -q '^systemctl enable --now sg-fileshare.service' "$CALLS" \
+    && pass "smbd not running: the first share starts File Sharing (sg-fileshare.service), as Windows' Server service serves it" \
+    || fail "server off: $r / $(cat "$CALLS")"
+grep -qx '   map to guest = never' "$fs" && grep -qx '   restrict anonymous = 2' "$fs" && grep -qx '   load printers = no' "$fs" \
+    && grep -qx '   smb ports = 445' "$fs" && grep -qx '   disable netbios = yes' "$fs" && grep -qxF "include = $c" "$fs" \
+    && ! grep -q '^\[homes\]' "$fs" \
+    && pass "...its configuration: no guests, no anonymous, no printers, no home folders, 445 only, our shares" \
+    || fail "fileshare conf: $(cat "$fs" 2>/dev/null)"
+grep -q '^systemctl reload sg-fileshare.service' "$CALLS" && pass "...and it is told to read the shares again" || fail "no fileshare reload: $(cat "$CALLS")"
 r=$(ask share-remove projects)
 [ "$(first "$r")" = OK ] && ! grep -q '^\[Projects\]' "$c" && grep -q '^\[Hidden\$\]' "$c" \
     && pass "share-remove takes the share away (any case), keeps the others" || fail "share-remove: $r / $(cat "$c")"
 r=$(ask share-remove Projects); case "$(first "$r")" in "FAILED The share does not exist."*) pass "share-remove of no such share: \"The share does not exist.\"";; *) fail "remove twice: $r";; esac
+ask share-remove 'Hidden$' >/dev/null
+: > "$CALLS"
+r=$(ask share-remove Third)
+[ "$(first "$r")" = OK ] && grep -q '^systemctl disable --now sg-fileshare.service' "$CALLS" \
+    && pass "the last share taken away stops File Sharing" || fail "fileshare stays: $r / $(cat "$CALLS")"
+rm -f "$B/smbd"
+r=$(ask share-add Fourth "$T/share dir" '' 0 read)
+[ "$(first "$r")" = "FAILED File and printer sharing is turned off." ] && ! grep -q '^\[Fourth\]' "$c" \
+    && pass "without smbd (Samba not installed) a share is refused: \"File and printer sharing is turned off.\"" || fail "no smbd: $r"
+printf '#!/bin/sh\nexit 0\n' > "$B/smbd"; chmod +x "$B/smbd"
+
+# network sign-in (decide1): an NT hash only for a person who turns it on with their password
+cat > "$B/pamcheck" <<'EOS'
+#!/bin/sh
+in=$(tr '\0' ' ')
+[ "$in" = "bob right-pw " ] && { echo OK; exit 0; }
+echo "FAIL auth"; exit 1
+EOS
+cat > "$B/smbpasswd" <<EOF
+#!/bin/sh
+in=\$(tr '\n' ',')
+printf 'smbpasswd %s | %s\n' "\$*" "\$in" >> "$CALLS"
+EOF
+chmod +x "$B/pamcheck" "$B/smbpasswd"
+: > "$CALLS"
+r=$(ask network-signin bob on wrong-pw)
+[ "$(first "$r")" = "FAILED The password is incorrect." ] && ! grep -q '^smbpasswd' "$CALLS" && ! grep -qx bob "$T/network-users" 2>/dev/null \
+    && pass "network sign-in with a wrong password: refused, no hash stored" || fail "wrong pw: $r / $(cat "$CALLS")"
+r=$(ask network-signin bob on right-pw)
+[ "$(first "$r")" = OK ] && grep -qF "smbpasswd -c $fs -s -a bob | right-pw,right-pw," "$CALLS" && grep -qx bob "$T/network-users" \
+    && pass "network sign-in on: Samba keeps bob's NT hash (smbpasswd -a), bob is listed for Settings" || fail "on: $r / $(cat "$CALLS")"
+grep -q 'right-pw\|wrong-pw' "$T/log" && fail "a network sign-in password reached the log" || pass "...its password is never logged"
+: > "$CALLS"
+r=$(ask user-password bob new-reset-pw)
+grep -qF "smbpasswd -c $fs -s -a bob | new-reset-pw,new-reset-pw," "$CALLS" && pass "an administrator's reset: bob's network password follows" || fail "reset: $(cat "$CALLS")"
+: > "$CALLS"
+r=$(ask user-password carol other-pw)
+! grep -q '^smbpasswd' "$CALLS" && pass "...nobody else gets one (carol never turned it on)" || fail "carol got a hash: $(cat "$CALLS")"
+: > "$CALLS"
+r=$(ask network-signin bob off '')
+[ "$(first "$r")" = OK ] && grep -qF "smbpasswd -c $fs -x bob" "$CALLS" && ! grep -qx bob "$T/network-users" \
+    && pass "network sign-in off: the hash is removed" || fail "off: $r / $(cat "$CALLS")"
 
 # not SYSTEM's: the file's owner is checked
 : > "$CALLS"
