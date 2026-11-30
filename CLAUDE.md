@@ -62,6 +62,7 @@ wine-sg or an X server.
 | `sg-snip` | **Snipping Tool** (and Snip & Sketch's screen clip). `/clip` -- what explorer's Win+Shift+S and PrtScn run, and the `ms-screenclip:` URI -- freezes the screen, shows it dimmed with the mode bar (rectangle, free-form, window, full screen, close), puts the snip on the clipboard (CF_DIB, PNG; CF_BITMAP synthesized) and shows a "Snip saved to clipboard" toast that opens the editor. Without it: the Snipping Tool window (New, mode, delay 0/3/5/10 s) that grows into the editor -- pen, highlighter, eraser, crop, undo/redo, copy, save as PNG/JPEG/GIF/BMP (WIC) to `Pictures\Screenshots`. `snippingtool.exe` via App Paths (`defaults/72-sg-snip.reg`); sg-start lists it. See "Snipping Tool" below. |
 | `sg-charmap` | **Character Map** (`charmap.exe`) -- Wine has none. A font drop-down (every installed family), the font's characters in a 20-column grid (only what `GetFontUnicodeRanges` says it has), a magnified view while the mouse holds a cell or the keyboard moves, "Characters to copy" (in the chosen font) with Select and Copy, and the Advanced view: character set, search by name or `U+XXXX`/`0xXXXX` (a name search narrows the grid; Reset), Go to Unicode. The status bar names the character ("U+00E9: Latin Small Letter E With Acute") and gives Windows' Alt+0nnn keystroke. The font and the view are remembered in `HKCU\Software\Microsoft\CharMap`, as Windows keeps them. `defaults/77-sg-charmap.reg`; sg-start lists it. See "Character Map" below. |
 | `sg-magnify` | **Magnifier** (`magnify.exe`, Win+Plus / Win+Minus / Win+Esc): Windows 10's toolbar (zoom out, the zoom level, zoom in, Views, Settings, Help) and its three views -- full screen (click-through, the point under the pointer shown under the pointer), lens and docked (an AppBar across the top) -- following the pointer, the keyboard focus or the text cursor; Ctrl+Alt+F/L/D, Ctrl+Alt+wheel, Ctrl+Alt+I inverts. Settings in `HKCU\Software\Microsoft\ScreenMagnifier`; Settings > Ease of Access > Magnifier. `defaults/82-sg-magnify.reg`; sg-start lists it. See "Magnifier" below. |
+| `sg-narrator` | **Narrator** (`narrator.exe`, Win+Ctrl+Enter), the screen reader: UI Automation focus events and MSAA WinEvents read as "name, type, state, value, n of m"; window titles; typed characters and words (never a password's); Insert is the Narrator key; Ctrl silences; a focus rectangle; Orca for Linux programs. See "Narrator" below. |
 | `sg-osk` | **On-Screen Keyboard** (`osk.exe`, Win+Ctrl+O): Windows 10's dark keyboard -- the full layout, sticky Shift/Ctrl/Alt/Win, Caps Lock lit from the keyboard's state, Fn (F1-F12), the navigation keys, the numeric key pad, Mv Up/Mv Dn, Dock (an AppBar across the bottom), Fade, Options (click sound, hover to type). Real key presses (SendInput with scan codes); it never takes the focus. `defaults/83-sg-osk.reg`; sg-start lists it; Settings > Ease of Access > Keyboard turns it on. See "On-Screen Keyboard" below. |
 | `sg-touchkbd` | **The touch keyboard** (`TabTip.exe`, window class `IPTip_Main_Window`): across the bottom of the work area (above the taskbar, over the programs: no space taken from the work area, which would resize every maximized program each time it shows), large keys in the shell's light or dark mode with the accent colour -- letters, two pages of numbers and symbols, Shift (twice: Caps Lock), sticky Ctrl, Backspace that repeats, Enter, Tab, space, arrows, a hide key. It shows itself when a touch focuses a text field and no hardware keyboard is attached (a Surface without its Type Cover: no device in `/proc/bus/input/devices` repeating keys with letters, looked at again every 2 s while shown), and hides again when a touch moves the focus elsewhere -- the touch from wine-sg 1150's `__wine_sg_touch_time`/`__wine_sg_touch_hwnd` stamps on the desktop window. Settings > Devices > Typing turns that off (`EnableDesktopModeAutoInvoke`) or off for windowed programs (`AutoInvokeInWindowedApps`, ours). A button in the notification area: the taskbar menu's "Show touch keyboard button" (`TipbandDesiredVisibility`, wine-sg 1151; default: on with a touch screen or pen), followed live ("TraySettings"). Never takes the focus; real key presses (the layout's keys, else KEYEVENTF_UNICODE); a Linux program's window in front (`SgLinuxWindow`) gets them through sg-session's `sg-xtype` (XTEST). The login, lock, consent, Setup and first-run screens start it too (sg-session's `greeter/sg-ease.h`). Started at sign-in by the Run key (`/background`; exits at once without touch), `defaults/90-sg-touchkbd.reg`. Gate: `make test-touchkbd` (`test/touchkbd-check.sh`, mutants). |
 | `sg-fontview` | **The font viewer and the Fonts folder** (`fontview.exe`, `control fonts`, `shell:fonts`, %WINDIR%\Fonts). A font file (.ttf .otf .ttc .fon) shows its own names read from the file, version, kind, the alphabet and a sample line at 12-72 pt, with Print, Install (for you) and Install for all users (elevated), a face picker for collections. The Fonts folder: a tile per family drawn in its font, search, details (styles, where installed, files), Preview, Delete, Install new font, dropped files. Per-user fonts where Windows 10 keeps them (and in `~/.local/share/fonts` for Linux programs), all users' through the elevated copy and sg-admind. `defaults/81-sg-fontview.reg`; wine-sg 0183 gives the launcher, the associations, per-user font loading and `shell:` URLs. See "Fonts (sg-fontview)" below. |
@@ -1267,6 +1268,100 @@ command line over by `WM_COPYDATA`: `/fullscreen`, `/lens`, `/docked`,
   and the work area comes back. 21 checks. Mutants `-DSG_MUTANT_SCALE` and
   `-DSG_MUTANT_FEEDBACK` (`SG_MAGNIFY_EXE=`) fail 6 and 4+ of them.
   Screenshots `build/magnify-*.png`.
+
+## Narrator (sg-narrator)
+
+`src/narrator/main.c`, the screen reader, as Windows' Narrator: what has the
+keyboard focus, through UI Automation (`IUIAutomation` focus-changed events;
+Wine's uiautomationcore bridges MSAA and the standard controls' oleacc
+proxies -- wine-sg 9356 made list boxes, list views, combo boxes and sliders
+readable, 9357 their item focus events), spoken with SAPI (`ISpVoice`, the
+eSpeak NG voices of wine-sg 9418) as "Name, type, state, value, 3 of 10".
+State and value come from UIA's patterns, else LegacyIAccessible's (MSAA)
+state and value. A window coming to the front: "Title, window", then its
+focused element (`GetFocusedElement`, 350 ms later, when no focus event came).
+A focused control's own change (EVENT_OBJECT_STATECHANGE/VALUECHANGE) says
+only what changed ("checked"); an edit's value change is not read (typing is
+echoed). Window-typed elements of child windows (a control's HWND provider)
+are re-read through `GetFocusedElement`.
+
+- **Typing**: a `WH_KEYBOARD_LL` hook echoes characters ("cap A", "space") and
+  words (at space/punctuation/Enter) typed into edits, documents and combo
+  boxes. **A password's characters are never spoken** ("star"):
+  `IsPassword` / `STATE_SYSTEM_PROTECTED`. Ctrl stops the speech.
+- **Narrator key: Insert** (Caps Lock is X's before any Windows program sees
+  it). Insert+Tab the item again, Insert+T the title, Insert+Plus/Minus the
+  speed, Insert+Esc off, Insert+F1 the commands. Insert alone is re-sent.
+- Settings are Windows' `HKCU\Software\Microsoft\Narrator` (SpeechVoice,
+  SpeechSpeed/Pitch 0-20, SpeechVolume, EchoChars, EchoWords; NoRoam
+  WinEnterLaunchEnabled for explorer's Win+Ctrl+Enter, wine-sg 9358).
+  **Settings > Ease of Access > Narrator** (`set_misc.c`) writes them and
+  tells a running Narrator `/reload`; start after sign-in is HKCU Run.
+- While it runs `SPI_GETSCREENREADER` is TRUE, a blue focus rectangle (a
+  click-through topmost window) follows the element, and **Orca** reads Linux
+  programs (AT-SPI) when installed: `orca --replace` / `orca --quit` through
+  `\\?\unix\usr\bin\orca` (`SG_NARRATOR_NO_ORCA` stops it, gates).
+- One instance: mutex `Local\StainedGlassNarrator`, class `SgNarrator`;
+  `/close`, `/reload` by WM_COPYDATA. `SG_NARRATOR_DUMP=<file>` (every
+  utterance, `READY uia=N voice=N`, `CLOSED`), `SG_NARRATOR_MUTE`,
+  `SG_NARRATOR_TRACE` (the WinEvents).
+- Settings' own controls: its toggles answer `WM_GETOBJECT`'s
+  `OBJID_QUERYCLASSNAMEIDX` as a button (oleacc reads them as check boxes,
+  BM_GETSTATE) and send EVENT_OBJECT_STATECHANGE; combo boxes and sliders get
+  a hidden static label before them (oleacc names a control by it).
+- **Gate: `test/narrator-check.sh`** (display :176, `SG_WINE_DIR` may be a
+  build tree): Win+Ctrl+Enter on/off, title, check box and its state change,
+  edit with its label and value, typed echo, password "star" never the
+  characters, list box items with "2 of 3", Insert+T, Settings' toggle,
+  voice list and sliders. Mutants `-DSG_MUTANT_NARRATOR_PW_ECHO`,
+  `-DSG_MUTANT_NARRATOR_NO_LEGACY` (`SG_NARRATOR_EXE=`).
+
+## High contrast (contrast.c)
+
+`src/control/contrast.c`: Windows 10's four high contrast themes (#1, #2,
+Black, White) as Windows applies them -- visual styles off (ThemeManager
+ThemeActive "0", which every program's uxtheme follows), the scheme's system
+colours (SetSysColors and HKCU\Control Panel\Colors), SPI_SETHIGHCONTRAST's
+HCF_HIGHCONTRASTON and HKCU\Control Panel\Accessibility\HighContrast "High
+Contrast Scheme"; what it replaced is kept in HKCU\Software\Stained
+Glass\HighContrast and put back. Linux programs: `sg-settingsctl contrast on
+black|white / off` (sg-session: GTK 3's HighContrast(Inverse), XSETTINGS,
+GNOME's high-contrast for libadwaita and the portal). `SystemSettings --set
+highcontrast on [THEME]|off|sync`; explorer (wine-sg 9358) runs `sync` when a
+program set the flag itself, and Left Alt+Left Shift+Print Screen asks "Do
+you want to turn on high contrast?" (HCF_CONFIRMHOTKEY) and turns it on/off.
+**Settings > Ease of Access > High contrast**: on/off, theme, Apply, the
+shortcut. **Gate: `test/contrast-check.sh`** (display :177; probe
+`test/sg-contrast-probe.c`): defaults 126 (wine-sg 9359), the shortcut's
+question, Black's colours, classic drawing, Linux told, off restores, the
+shortcut off, a program's SPI followed, White. Mutant
+`-DSG_MUTANT_HC_KEEP_STYLE` (`SG_SETTINGS_EXE=`).
+
+## Sticky, Filter, Toggle and Mouse Keys (access.c)
+
+They act in the compositor (sg-compositor's accessx.c: it sees every key
+first); `src/control/access.c` keeps Windows' half: SPI_SETSTICKYKEYS & co. for
+programs that ask, and `access_apply()` -> `sg-settingsctl input access` ->
+input.conf for the compositor (Settings > Ease of Access > Keyboard's
+switches; `SystemSettings --set access sticky|filter|toggle|mouse on|off|sync`;
+explorer runs `sync` when a program changed one itself, wine-sg 9358). The
+compositor's shortcut keys (Shift five times...) run sg-session's sg-accessx,
+which runs `SystemSettings --sethc FEATURE`: "Do you want to turn on Sticky
+Keys?" (CONFIRMHOTKEY), or off when it is on, nothing when the shortcut is
+off; `--sethc tone-high|tone-low` are Toggle Keys' tones (PlaySound of a
+generated tone). Gate `test/access-check.sh` (display :178, probe
+`test/sg-access-probe.c`); mutant `-DSG_MUTANT_SETHC_NO_CONFIRM`. The
+compositor's own gate (`make test-accessx` there) runs in a QA VM.
+
+## Screen readers and our own drawing (sg-acc.h)
+
+`src/sg-acc.h`: an IAccessible for a window we paint, whose children are its
+items (callbacks: count, name, role, state, rect, focus), handed out on
+WM_GETOBJECT (`sg_acc_getobject`), and `sg_acc_focus()` sends
+EVENT_OBJECT_FOCUS when the keyboard moves. The Start menu uses it (its rows
+and tiles; `acc_*` in sg-start.c). Settings' toggles answer as buttons (oleacc's
+check-box proxy) instead. Still drawn without it: the taskbar's keyboard focus
+(no Win+T yet), File Explorer's command bar, Notepad's editor.
 
 ## On-Screen Keyboard (sg-osk)
 

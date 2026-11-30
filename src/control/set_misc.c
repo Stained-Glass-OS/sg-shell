@@ -11,8 +11,10 @@
  * Copyright (C) 2026 Stained Glass OS contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+#define COBJMACROS
 #include "settings.h"
 #include "restore.h"
+#include <sapi.h>
 
 /* ---- Ease of Access --------------------------------------------------------------------------- */
 static const WCHAR ACCESS[] = L"Software\\Microsoft\\Accessibility";
@@ -22,6 +24,9 @@ enum {
     CMD_UNDERLINE, CMD_PRTSC, CMD_CURSOR, CMD_TRAILS, CMD_APPLYTEXT,
     CMD_MAG_ON, CMD_MAG_ZOOM, CMD_MAG_INC, CMD_MAG_START, CMD_MAG_INVERT, CMD_MAG_VIEW, CMD_MAG_FMOUSE,
     CMD_MAG_FFOCUS, CMD_MAG_FCARET, CMD_OSK,
+    CMD_NAR_ON, CMD_NAR_KEY, CMD_NAR_START, CMD_NAR_VOICE, CMD_NAR_SPEED, CMD_NAR_PITCH, CMD_NAR_VOLUME,
+    CMD_NAR_CHARS, CMD_NAR_WORDS,
+    CMD_HC_ON, CMD_HC_THEME, CMD_HC_APPLY, CMD_HC_KEY,
 };
 
 void set_build_eoa_display(void)
@@ -164,6 +169,191 @@ static BOOL set_cmd_magnifier(int id, int code, HWND ctl, BOOL on)
     return FALSE;
 }
 
+/* ---- Ease of Access > Narrator (sg-shell's narrator.exe) ------------------------------------- */
+static const WCHAR NARKEY[] = L"Software\\Microsoft\\Narrator";
+static WCHAR g_voice_ids[16][256];
+static int g_nvoices;
+static WCHAR g_default_voice[256];
+
+static HWND narrator_window(void) { return FindWindowW(L"SgNarrator", NULL); }
+
+static void narrator_reload(void)
+{
+    if (narrator_window()) ShellExecuteW(NULL, NULL, L"narrator.exe", L"/reload", NULL, SW_SHOWNORMAL);
+}
+
+/* the installed SAPI voices: ids into g_voice_ids, names into NAMES */
+static int narrator_voices(WCHAR names[16][128])
+{
+    ISpObjectTokenCategory *cat = NULL;
+    IEnumSpObjectTokens *en = NULL;
+    ISpObjectToken *tok;
+    g_nvoices = 0;
+    if (FAILED(CoCreateInstance(&CLSID_SpObjectTokenCategory, NULL, CLSCTX_ALL, &IID_ISpObjectTokenCategory, (void **)&cat)))
+        return 0;
+    if (SUCCEEDED(ISpObjectTokenCategory_SetId(cat, SPCAT_VOICES, FALSE)) &&
+        SUCCEEDED(ISpObjectTokenCategory_EnumTokens(cat, NULL, NULL, &en)))
+    {
+        WCHAR *def = NULL;
+        if (SUCCEEDED(ISpObjectTokenCategory_GetDefaultTokenId(cat, &def)) && def)
+        {
+            lstrcpynW(g_default_voice, def, ARRAYSIZE(g_default_voice));
+            CoTaskMemFree(def);
+        }
+        while (g_nvoices < 16 && IEnumSpObjectTokens_Next(en, 1, &tok, NULL) == S_OK)
+        {
+            WCHAR *id = NULL, *name = NULL;
+            if (SUCCEEDED(ISpObjectToken_GetId(tok, &id)) && id)
+            {
+                lstrcpynW(g_voice_ids[g_nvoices], id, 256);
+                if (FAILED(ISpObjectToken_GetStringValue(tok, NULL, &name)) || !name)
+                {
+                    const WCHAR *slash = wcsrchr(id, '\\');
+                    lstrcpynW(names[g_nvoices], slash ? slash + 1 : id, 128);
+                }
+                else lstrcpynW(names[g_nvoices], name, 128);
+                g_nvoices++;
+            }
+            CoTaskMemFree(id);
+            CoTaskMemFree(name);
+            ISpObjectToken_Release(tok);
+        }
+        IEnumSpObjectTokens_Release(en);
+    }
+    ISpObjectTokenCategory_Release(cat);
+    return g_nvoices;
+}
+
+void set_build_eoa_narrator(void)
+{
+    static WCHAR names[16][128];
+    const WCHAR *items[16];
+    WCHAR cur[256] = L"";
+    int i, n, sel = 0;
+    int y = st_title(L"Narrator");
+    y = st_para(y, L"Narrator is a screen reader that describes what is on your screen: it reads the item that has the "
+                   L"keyboard focus, the windows you switch to and what you type.");
+    y = st_head(y, L"Use Narrator");
+    st_toggle(&y, L"Turn on Narrator", narrator_window() != NULL, CMD_NAR_ON);
+    st_checkbox(&y, L"Allow the shortcut key to start Narrator",
+                reg_dword(HKEY_CURRENT_USER, L"Software\\Microsoft\\Narrator\\NoRoam", L"WinEnterLaunchEnabled", 1) != 0,
+                CMD_NAR_KEY);
+    y = st_para(y - S(6), L"Press the Start key + Ctrl + Enter to turn Narrator on and off. Insert is the Narrator key: "
+                          L"Insert + F1 lists its commands, Ctrl stops it reading.");
+    st_toggle(&y, L"Start Narrator after sign-in", run_value(L"Narrator"), CMD_NAR_START);
+    y = st_head(y, L"Personalize Narrator's voice");
+    n = narrator_voices(names);
+    reg_sz(HKEY_CURRENT_USER, NARKEY, L"SpeechVoice", cur, ARRAYSIZE(cur));
+    if (!cur[0]) lstrcpynW(cur, g_default_voice, ARRAYSIZE(cur));   /* SAPI's default voice, the language's */
+    for (i = 0; i < n; i++)
+    {
+        items[i] = names[i];
+        if (cur[0] && (!lstrcmpiW(cur, g_voice_ids[i]) ||
+                       (wcsrchr(cur, '\\') && wcsrchr(g_voice_ids[i], '\\') &&
+                        !lstrcmpiW(wcsrchr(cur, '\\'), wcsrchr(g_voice_ids[i], '\\')))))
+            sel = i;
+    }
+    if (n) st_combo(&y, L"Choose a voice", items, n, sel, CMD_NAR_VOICE);
+    else y = st_text(y, L"No voices are installed.");
+    st_slider(&y, L"Change voice speed", 0, 20, (int)reg_dword(HKEY_CURRENT_USER, NARKEY, L"SpeechSpeed", 10), CMD_NAR_SPEED);
+    st_slider(&y, L"Change voice pitch", 0, 20, (int)reg_dword(HKEY_CURRENT_USER, NARKEY, L"SpeechPitch", 10), CMD_NAR_PITCH);
+    st_slider(&y, L"Change voice volume", 0, 100, (int)reg_dword(HKEY_CURRENT_USER, NARKEY, L"SpeechVolume", 100), CMD_NAR_VOLUME);
+    y = st_head(y, L"Change what you hear when typing");
+    st_checkbox(&y, L"Hear letters, numbers, and punctuation as you type",
+                reg_dword(HKEY_CURRENT_USER, NARKEY, L"EchoChars", 1) != 0, CMD_NAR_CHARS);
+    st_checkbox(&y, L"Hear words as you type", reg_dword(HKEY_CURRENT_USER, NARKEY, L"EchoWords", 1) != 0, CMD_NAR_WORDS);
+}
+
+static BOOL set_cmd_narrator(int id, int code, HWND ctl, BOOL on)
+{
+    int i;
+    switch (id) {
+    case CMD_NAR_ON:
+        if (on && !narrator_window()) ShellExecuteW(NULL, NULL, L"narrator.exe", NULL, NULL, SW_SHOWNORMAL);
+        else if (!on && narrator_window()) PostMessageW(narrator_window(), WM_CLOSE, 0, 0);
+        return TRUE;
+    case CMD_NAR_KEY:
+        reg_set_dword(HKEY_CURRENT_USER, L"Software\\Microsoft\\Narrator\\NoRoam", L"WinEnterLaunchEnabled", on);
+        return TRUE;
+    case CMD_NAR_START:
+    {
+        HKEY k;
+        if (!RegCreateKeyExW(HKEY_CURRENT_USER, RUNKEY, 0, NULL, 0, KEY_SET_VALUE, NULL, &k, NULL)) {
+            if (on) RegSetValueExW(k, L"Narrator", 0, REG_SZ, (const BYTE *)L"narrator.exe", sizeof(L"narrator.exe"));
+            else RegDeleteValueW(k, L"Narrator");
+            RegCloseKey(k);
+        }
+        return TRUE;
+    }
+    case CMD_NAR_VOICE:
+        if (code == CBN_SELCHANGE && (i = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0)) >= 0 && i < g_nvoices) {
+            reg_set_sz(HKEY_CURRENT_USER, NARKEY, L"SpeechVoice", g_voice_ids[i]);
+            narrator_reload();
+        }
+        return TRUE;
+    case CMD_NAR_SPEED: case CMD_NAR_PITCH: case CMD_NAR_VOLUME:
+        if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) {
+            reg_set_dword(HKEY_CURRENT_USER, NARKEY, id == CMD_NAR_SPEED ? L"SpeechSpeed" : id == CMD_NAR_PITCH ? L"SpeechPitch" :
+                          L"SpeechVolume", (DWORD)SendMessageW(ctl, TBM_GETPOS, 0, 0));
+            narrator_reload();
+        }
+        return TRUE;
+    case CMD_NAR_CHARS: reg_set_dword(HKEY_CURRENT_USER, NARKEY, L"EchoChars", on); narrator_reload(); return TRUE;
+    case CMD_NAR_WORDS: reg_set_dword(HKEY_CURRENT_USER, NARKEY, L"EchoWords", on); narrator_reload(); return TRUE;
+    }
+    return FALSE;
+}
+
+/* ---- Ease of Access > High contrast (contrast.c) --------------------------------------------- */
+void set_build_eoa_contrast(void)
+{
+    const WCHAR *names[8];
+    HIGHCONTRASTW hc = { sizeof(hc) };
+    int i, n = contrast_scheme_count();
+    int y = st_title(L"High contrast");
+    SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0);
+    y = st_para(y, L"High contrast themes use a few distinct colours, to make text and apps easier to see.");
+    y = st_head(y, L"Use high contrast");
+    st_toggle(&y, L"Turn on high contrast", contrast_on(), CMD_HC_ON);
+    st_checkbox(&y, L"Allow the shortcut key to start high contrast", (hc.dwFlags & HCF_HOTKEYACTIVE) != 0, CMD_HC_KEY);
+    y = st_para(y - S(6), L"Press left Alt + left Shift + Print Screen to turn high contrast on and off.");
+    for (i = 0; i < n && i < 8; i++) names[i] = contrast_scheme_name(i);
+    st_combo(&y, L"Choose a theme", names, n, contrast_current_scheme(), CMD_HC_THEME);
+    st_button(&y, L"Apply", CMD_HC_APPLY);
+}
+
+static BOOL set_cmd_contrast(int id, int code, HWND ctl, BOOL on)
+{
+    (void)code;
+    switch (id) {
+    case CMD_HC_ON:
+    {
+        HWND combo = GetDlgItem(g_page, CMD_HC_THEME);
+        contrast_set(on, combo ? (int)SendMessageW(combo, CB_GETCURSEL, 0, 0) : -1);
+        return TRUE;
+    }
+    case CMD_HC_APPLY:
+    {
+        HWND combo = GetDlgItem(g_page, CMD_HC_THEME), tog = GetDlgItem(g_page, CMD_HC_ON);
+        contrast_set(TRUE, combo ? (int)SendMessageW(combo, CB_GETCURSEL, 0, 0) : -1);
+        if (tog) SendMessageW(tog, BM_SETCHECK, BST_CHECKED, 0);
+        return TRUE;
+    }
+    case CMD_HC_THEME: return TRUE;
+    case CMD_HC_KEY:
+    {
+        HIGHCONTRASTW hc = { sizeof(hc) };
+        SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0);
+        hc.dwFlags = on ? hc.dwFlags | HCF_HOTKEYACTIVE : hc.dwFlags & ~HCF_HOTKEYACTIVE;
+        hc.lpszDefaultScheme = NULL;
+        SystemParametersInfoW(SPI_SETHIGHCONTRAST, sizeof(hc), &hc, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+        (void)ctl;
+        return TRUE;
+    }
+    }
+    return FALSE;
+}
+
 void set_build_eoa_keyboard(void)
 {
     STICKYKEYS sk = { sizeof(sk) };
@@ -208,6 +398,8 @@ BOOL set_cmd_eoa(int id, int code, HWND ctl)
     const UINT F = SPIF_UPDATEINIFILE | SPIF_SENDCHANGE;
     BOOL on = st_checked(ctl);
     if (set_cmd_magnifier(id, code, ctl, on)) return TRUE;
+    if (set_cmd_narrator(id, code, ctl, on)) return TRUE;
+    if (set_cmd_contrast(id, code, ctl, on)) return TRUE;
     switch (id) {
     case CMD_TEXTSIZE: return TRUE;
     case CMD_APPLYTEXT: {
@@ -226,6 +418,7 @@ BOOL set_cmd_eoa(int id, int code, HWND ctl)
         SystemParametersInfoW(SPI_GETSTICKYKEYS, sizeof(sk), &sk, 0);
         sk.dwFlags = on ? sk.dwFlags | SKF_STICKYKEYSON : sk.dwFlags & ~SKF_STICKYKEYSON;
         SystemParametersInfoW(SPI_SETSTICKYKEYS, sizeof(sk), &sk, F);
+        access_apply();   /* the compositor: Sticky/Filter/Toggle Keys act on every program */
         return TRUE;
     }
     case CMD_TOGGLE: {
@@ -233,6 +426,7 @@ BOOL set_cmd_eoa(int id, int code, HWND ctl)
         SystemParametersInfoW(SPI_GETTOGGLEKEYS, sizeof(tk), &tk, 0);
         tk.dwFlags = on ? tk.dwFlags | TKF_TOGGLEKEYSON : tk.dwFlags & ~TKF_TOGGLEKEYSON;
         SystemParametersInfoW(SPI_SETTOGGLEKEYS, sizeof(tk), &tk, F);
+        access_apply();   /* the compositor: Sticky/Filter/Toggle Keys act on every program */
         return TRUE;
     }
     case CMD_FILTER: {
@@ -240,6 +434,7 @@ BOOL set_cmd_eoa(int id, int code, HWND ctl)
         SystemParametersInfoW(SPI_GETFILTERKEYS, sizeof(fk), &fk, 0);
         fk.dwFlags = on ? fk.dwFlags | FKF_FILTERKEYSON : fk.dwFlags & ~FKF_FILTERKEYSON;
         SystemParametersInfoW(SPI_SETFILTERKEYS, sizeof(fk), &fk, F);
+        access_apply();   /* the compositor: Sticky/Filter/Toggle Keys act on every program */
         return TRUE;
     }
     case CMD_UNDERLINE: SystemParametersInfoW(SPI_SETKEYBOARDCUES, 0, (void *)(INT_PTR)on, F); return TRUE;

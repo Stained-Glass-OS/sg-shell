@@ -35,7 +35,7 @@ enum page_id {
     PG_S_APPS, PG_S_DEFAULTAPPS, PG_S_STARTUP,
     PG_S_YOURINFO, PG_S_SIGNIN, PG_S_OTHERUSERS, PG_S_KIOSK,
     PG_S_DATETIME, PG_S_REGION, PG_S_REGIONFMT, PG_S_LANGUAGE,
-    PG_S_EOA_DISPLAY, PG_S_EOA_KEYBOARD, PG_S_EOA_MOUSE, PG_S_EOA_MAGNIFIER,
+    PG_S_EOA_DISPLAY, PG_S_EOA_KEYBOARD, PG_S_EOA_MOUSE, PG_S_EOA_MAGNIFIER, PG_S_EOA_NARRATOR, PG_S_EOA_CONTRAST,
     PG_S_PRIV_GENERAL, PG_S_PRIV_MIC, PG_S_PRIV_CAMERA, PG_S_PRIV_LOCATION,
     PG_S_UPDATE, PG_S_RECOVERY, PG_S_DEFENDER,
     PG_COUNT
@@ -168,6 +168,19 @@ int project_dump(void);
 int project_choose(int which);
 BOOL reg_set_sz(HKEY root, const WCHAR *sub, const WCHAR *val, const WCHAR *data);
 BOOL reg_set_dword(HKEY root, const WCHAR *sub, const WCHAR *val, DWORD data);
+/* high contrast (contrast.c) */
+int contrast_scheme_count(void);
+const WCHAR *contrast_scheme_name(int i);
+int contrast_scheme_index(const WCHAR *name);
+int contrast_current_scheme(void);
+BOOL contrast_on(void);
+const WCHAR *contrast_set(BOOL on, int index);
+const WCHAR *contrast_sync(void);
+/* the keyboard's accessibility features (access.c) */
+void access_apply(void);
+const WCHAR *access_set(const WCHAR *name, BOOL on);
+const WCHAR *access_sync(void);
+int access_sethc(const WCHAR *what);
 /* read a whole Unix text file through Wine's Z: (UTF-8); caller frees */
 char *read_unix_file(const char *unix_path, DWORD *len);
 BOOL unix_path_exists(const char *unix_path);

@@ -41,6 +41,7 @@
 #include "sg-round.h"
 #include "sg-smooth.h"
 #include "sg-envreload.h"
+#include "sg-acc.h"
 
 #define SG_START_TOGGLE (WM_USER + 10)
 
@@ -1014,6 +1015,57 @@ static RECT tile_rect(int i)
 
 /* tiles whose app is still there */
 static int tile_app(int i) { return i < g_npins ? find_app(g_pins[i]) : -1; }
+
+/* ---- what a screen reader reads (sg-acc.h): the list's rows, then the tiles --------- */
+static int acc_tiles(void) { return g_npins; }
+static LONG acc_count(void) { return g_nrows + acc_tiles(); }
+static BOOL acc_name(LONG i, WCHAR *buf, int cap)
+{
+    buf[0] = 0;
+    if (i < g_nrows)
+    {
+        const struct entry *e = entry_of(g_rows[i].id);
+        lstrcpynW(buf, g_rows[i].type == R_HEADER || !e ? g_rows[i].label : e->name, cap);
+    }
+    else if (i - g_nrows < g_npins) lstrcpynW(buf, g_pins[i - g_nrows], cap);
+    return buf[0] != 0;
+}
+static LONG acc_role(LONG i)
+{
+    if (i < g_nrows && g_rows[i].type == R_HEADER) return ROLE_SYSTEM_STATICTEXT;
+    return ROLE_SYSTEM_LISTITEM;
+}
+static LONG acc_state(LONG i)
+{
+    RECT r, c;
+    GetClientRect(g_panel, &c);
+    if (i < g_nrows)
+    {
+        int y = g_rows[i].y - g_scroll;
+        SetRect(&r, list_left(), y, list_left() + list_w(), y + g_rows[i].h);
+        if (r.bottom < list_top() || r.top > list_bottom()) return STATE_SYSTEM_OFFSCREEN | STATE_SYSTEM_INVISIBLE;
+    }
+    return 0;
+}
+static BOOL acc_rect(LONG i, RECT *r)
+{
+    if (i < g_nrows)
+    {
+        int y = g_rows[i].y - g_scroll;
+        SetRect(r, list_left() + S(4), y, list_left() + list_w() - S(8), y + g_rows[i].h);
+        return TRUE;
+    }
+    if (i - g_nrows < g_npins) { *r = tile_rect(i - g_nrows); return TRUE; }
+    return FALSE;
+}
+static LONG acc_focus(void)
+{
+    if (g_sel_row >= 0 && g_sel_row < g_nrows) return g_sel_row;
+    if (g_sel_tile >= 0 && g_sel_tile < g_npins) return g_nrows + g_sel_tile;
+    return -1;
+}
+static const struct sg_acc_items acc_items = { acc_count, acc_name, acc_role, acc_state, acc_rect, acc_focus,
+                                               ROLE_SYSTEM_LIST, L"Start" };
 
 /* ---- the gate's view -------------------------------------------------------- */
 
@@ -3305,6 +3357,7 @@ static void search_changed(void)
     g_sel_row = g_search[0] ? first_item() : -1;
     if (g_sel_row >= 0 && g_rows[g_sel_row].type == R_HEADER) g_sel_row = -1;
     InvalidateRect(g_panel, NULL, FALSE);
+    if (g_sel_row >= 0) sg_acc_focus(g_panel, acc_focus());   /* Narrator: the best match */
 }
 
 /* Start's own look (Settings > Personalization > Start > Start style; David
@@ -3592,6 +3645,7 @@ static void key_down(WPARAM vk)
         return;
     }
     InvalidateRect(g_panel, NULL, FALSE);
+    sg_acc_focus(g_panel, acc_focus());   /* Narrator: the item the keyboard is on */
 }
 
 static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -3602,6 +3656,12 @@ static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: on_paint(hwnd); return 0;
+    case WM_GETOBJECT:
+    {
+        LRESULT r;
+        if (sg_acc_getobject(hwnd, wp, lp, &acc_items, &r)) return r;
+        break;
+    }
     case WM_MOUSEMOVE:
         if (g_xp)
         {

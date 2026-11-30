@@ -1,0 +1,11 @@
+Windows Registry Editor Version 5.00
+
+; Stained Glass OS -- Narrator (sg-narrator), the screen reader. Wine has no
+; narrator.exe; explorer's Win+Ctrl+Enter, `narrator` in the Run box and
+; ShellExecute find ours here.
+;
+; The path is the package's install location reached through Z:. If Z: is ever
+; removed from the prefix for isolation, this must move with it.
+
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\App Paths\narrator.exe]
+@="Z:\\usr\\libexec\\stained-glass\\shell\\sg-narrator64.exe"

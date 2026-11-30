@@ -53,8 +53,8 @@ static const struct category CATS[] = {
       { PG_S_YOURINFO, PG_S_SIGNIN, PG_S_OTHERUSERS, PG_S_KIOSK, PG_COUNT } },
     { L"Time & Language", L"Speech, region, keyboards, date", IC_G_TIME,
       { PG_S_DATETIME, PG_S_REGION, PG_S_LANGUAGE, PG_SPEECH, PG_COUNT } },
-    { L"Ease of Access", L"Text size, magnifier, keyboard, mouse pointer", IC_G_EOA,
-      { PG_S_EOA_DISPLAY, PG_S_EOA_MAGNIFIER, PG_S_EOA_KEYBOARD, PG_S_EOA_MOUSE, PG_COUNT } },
+    { L"Ease of Access", L"Narrator, magnifier, text size, keyboard", IC_G_EOA,
+      { PG_S_EOA_DISPLAY, PG_S_EOA_MOUSE, PG_S_EOA_MAGNIFIER, PG_S_EOA_CONTRAST, PG_S_EOA_NARRATOR, PG_S_EOA_KEYBOARD, PG_COUNT } },
     { L"Privacy", L"Microphone, camera, location", IC_G_PRIVACY,
       { PG_S_PRIV_GENERAL, PG_S_PRIV_MIC, PG_S_PRIV_CAMERA, PG_S_PRIV_LOCATION, PG_COUNT } },
     { L"Update & Security", L"Updates, virus protection, recovery", IC_G_UPDATE,
@@ -108,6 +108,8 @@ static const struct { enum page_id page; const WCHAR *words; } KEYWORDS[] = {
     { PG_S_EOA_KEYBOARD, L"sticky keys filter keys toggle keys underline access keys" },
     { PG_S_EOA_MOUSE, L"pointer size cursor" },
     { PG_S_EOA_MAGNIFIER, L"magnifier zoom lens docked full screen invert colours colors" },
+    { PG_S_EOA_CONTRAST, L"high contrast theme black white colours colors" },
+    { PG_S_EOA_NARRATOR, L"narrator screen reader voice read aloud speech blind" },
     { PG_S_PRIV_GENERAL, L"privacy advertising" },
     { PG_S_PRIV_MIC, L"microphone access voice" },
     { PG_S_PRIV_CAMERA, L"camera webcam access" },
@@ -166,8 +168,8 @@ static const struct { const WCHAR *uri; enum page_id page; } URIS[] = {
     { L"regionlanguage", PG_S_LANGUAGE }, { L"keyboard", PG_S_LANGUAGE },
     { L"regionlanguage-languageoptions", PG_S_LANGUAGE }, { L"keyboard-advanced", PG_S_LANGUAGE }, { L"speech", PG_SPEECH },
     { L"easeofaccess", PG_S_EOA_DISPLAY }, { L"easeofaccess-keyboard", PG_S_EOA_KEYBOARD },
-    { L"easeofaccess-mouse", PG_S_EOA_MOUSE }, { L"easeofaccess-magnifier", PG_S_EOA_MAGNIFIER }, { L"easeofaccess-cursorandpointersize", PG_S_EOA_MOUSE },
-    { L"easeofaccess-mousepointer", PG_S_EOA_MOUSE }, { L"easeofaccess-highcontrast", PG_S_EOA_DISPLAY },
+    { L"easeofaccess-mouse", PG_S_EOA_MOUSE }, { L"easeofaccess-magnifier", PG_S_EOA_MAGNIFIER }, { L"easeofaccess-narrator", PG_S_EOA_NARRATOR }, { L"easeofaccess-cursorandpointersize", PG_S_EOA_MOUSE },
+    { L"easeofaccess-mousepointer", PG_S_EOA_MOUSE }, { L"easeofaccess-highcontrast", PG_S_EOA_CONTRAST },
     { L"easeofaccess-colorfilter", PG_S_EOA_DISPLAY }, { L"easeofaccess-visualeffects", PG_S_EOA_DISPLAY },
     { L"privacy", PG_S_PRIV_GENERAL }, { L"privacy-general", PG_S_PRIV_GENERAL },
     { L"privacy-microphone", PG_S_PRIV_MIC }, { L"privacy-webcam", PG_S_PRIV_CAMERA },
@@ -259,11 +261,23 @@ HWND st_toggle(int *y, const WCHAR *label, BOOL on, int id)
     return c;
 }
 
+/* the label drawn above a combo box or slider, as a hidden static control too:
+ * screen readers name the control by the static before it (Windows' proxies) */
+static void st_acc_label(const WCHAR *label)
+{
+#ifndef SG_MUTANT_NO_ACC_LABEL
+    CreateWindowExW(0, L"STATIC", label, WS_CHILD | SS_NOPREFIX, 0, 0, 0, 0, g_page, NULL, g_inst, NULL);
+#else
+    (void)label;
+#endif
+}
+
 HWND st_combo(int *y, const WCHAR *label, const WCHAR *const *items, int n, int sel, int id)
 {
     HWND c;
     int i;
     if (label) { pg_text(st_x(), *y, st_w(), S(22), g_font_body, COL_TEXT, label, DT_SINGLELINE | DT_END_ELLIPSIS); *y += S(26); }
+    st_acc_label(label ? label : L"");
     c = pg_control(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, st_x(), *y, S(300), S(300), id);
     for (i = 0; i < n; i++) SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)items[i]);
     SendMessageW(c, CB_SETCURSEL, sel, 0);
@@ -275,6 +289,7 @@ HWND st_slider(int *y, const WCHAR *label, int lo, int hi, int pos, int id)
 {
     HWND c;
     if (label) { pg_text(st_x(), *y, st_w(), S(22), g_font_body, COL_TEXT, label, DT_SINGLELINE | DT_END_ELLIPSIS); *y += S(26); }
+    st_acc_label(label ? label : L"");
     c = pg_control(TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_HORZ | TBS_NOTICKS | TBS_BOTH, st_x(), *y, S(300), S(30), id);
     SendMessageW(c, TBM_SETRANGE, FALSE, MAKELPARAM(lo, hi));
     SendMessageW(c, TBM_SETPAGESIZE, 0, (hi - lo) / 10 ? (hi - lo) / 10 : 1);
@@ -344,7 +359,17 @@ static LRESULT CALLBACK toggle_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     LONG_PTR on = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     switch (msg) {
     case BM_GETCHECK: return (on & 1) ? BST_CHECKED : BST_UNCHECKED;
-    case BM_SETCHECK: SetWindowLongPtrW(hwnd, GWLP_USERDATA, (on & ~1) | (wp == BST_CHECKED)); InvalidateRect(hwnd, NULL, FALSE); return 0;
+    case BM_SETCHECK:
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (on & ~1) | (wp == BST_CHECKED)); InvalidateRect(hwnd, NULL, FALSE);
+        if ((on & 1) != (wp == BST_CHECKED)) NotifyWinEvent(EVENT_OBJECT_STATECHANGE, hwnd, OBJID_CLIENT, CHILDID_SELF);
+        return 0;
+#ifndef SG_MUTANT_TOGGLE_NO_ACC
+    /* screen readers (Narrator): a check box -- Windows' button proxy (oleacc, by
+     * its class index) reads the label (the window text) and BM_GETSTATE */
+    case WM_NCCREATE: SetWindowLongW(hwnd, GWL_STYLE, GetWindowLongW(hwnd, GWL_STYLE) | BS_CHECKBOX); break;
+    case WM_GETOBJECT: if ((LONG)lp == OBJID_QUERYCLASSNAMEIDX) return 65536 + 2; break;
+    case BM_GETSTATE: return ((on & 1) ? BST_CHECKED : 0) | (GetFocus() == hwnd ? BST_FOCUS : 0);
+#endif
     case WM_GETDLGCODE: return DLGC_BUTTON | DLGC_WANTCHARS;
     case WM_SETFOCUS: case WM_KILLFOCUS: case WM_ENABLE: InvalidateRect(hwnd, NULL, FALSE); return 0;
     case WM_MOUSEMOVE:
@@ -361,6 +386,7 @@ static LRESULT CALLBACK toggle_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (!IsWindowEnabled(hwnd)) return 0;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, on ^ 1);
         InvalidateRect(hwnd, NULL, FALSE);
+        NotifyWinEvent(EVENT_OBJECT_STATECHANGE, hwnd, OBJID_CLIENT, CHILDID_SELF);
         SendMessageW(GetParent(hwnd), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(hwnd), BN_CLICKED), (LPARAM)hwnd);
         return 0;
     case WM_ERASEBKGND: return 1;

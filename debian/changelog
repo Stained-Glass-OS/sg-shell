@@ -1,3 +1,37 @@
+sg-shell (0.1.0-350) unstable; urgency=medium
+
+  * access1 (ledger i0950, i0952): Narrator (narrator.exe, Win+Ctrl+Enter),
+    the screen reader there was none of: what has the keyboard focus through
+    UI Automation's focus events and MSAA's WinEvents, spoken with SAPI's
+    eSpeak NG voices as "name, type, state, value, 3 of 10" (UIA's patterns,
+    else LegacyIAccessible's state and value); a window's title when it comes
+    to the front; a focused control's change ("checked"); characters and
+    words typed into text, never a password's ("star"); Insert is the
+    Narrator key (Insert+Tab, +T, +Plus/Minus, +Esc, +F1), Ctrl silences; a
+    focus rectangle; SPI_GETSCREENREADER while it runs; Orca for Linux
+    programs when installed. Settings > Ease of Access > Narrator (on/off,
+    the shortcut, start after sign-in, voice, speed, pitch, volume, typing
+    echo). Settings' toggles are read as check boxes and its combo boxes and
+    sliders by their labels. High contrast (Settings > Ease of Access > High
+    contrast; SystemSettings --set highcontrast on|off|sync): Windows 10's
+    four themes as Windows applies them -- classic drawing, the scheme's
+    system colours, SPI_SETHIGHCONTRAST, what it replaced put back --, Linux
+    programs too (sg-settingsctl contrast). Gates test/narrator-check.sh,
+    test/contrast-check.sh (with wine-sg 10.0-1262's 9356-9360).
+  * access1 (ledger i0954, i0955): Sticky, Filter, Toggle and Mouse Keys
+    reach the compositor, which acts on them for every program (sg-compositor
+    0.2.0+sg89, sg-session 0.1.0-317): Settings' Keyboard switches and
+    SystemSettings --set access ... write SPI and input.conf (access.c); the
+    compositor's shortcut keys run SystemSettings --sethc, which asks "Do you
+    want to turn on Sticky Keys?" as Windows' sethc.exe (or turns the feature
+    off when it is on), and plays Toggle Keys' tones. High contrast changes
+    are serialized (an explorer "sync" racing the shortcut's "off" turned it
+    back on). The Start menu's apps and tiles are read by screen readers
+    (sg-acc.h: an IAccessible for windows we draw; "SG Mail, list item, 2 of
+    61"). Gate test/access-check.sh (mutant SG_MUTANT_SETHC_NO_CONFIRM).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 30 Nov 2026 15:32:45 -0800
+
 sg-shell (0.1.0-349) unstable; urgency=medium
 
   * decide1 (ledger i0978, David 2026-11-28): folder sharing the Windows way.

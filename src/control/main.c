@@ -1161,6 +1161,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
         if (!_wcsicmp(argv[1], L"/project-dump")) return project_dump();
         if (!_wcsicmp(argv[1], L"/project-choose") && argc > 2) return project_choose(_wtoi(argv[2]));
         if (!wcscmp(argv[1], L"--dump")) return dump(argc > 2 ? argv[2] : NULL);
+        /* the compositor's shortcut keys (Shift five times...) and Toggle Keys' tones, as Windows' sethc.exe */
+        if (!wcscmp(argv[1], L"--sethc") && argc > 2) return access_sethc(argv[2]);
         if (!wcscmp(argv[1], L"--set")) {
             int rc = personalize_set(argc - 2, argv + 2);
             pers_announce_wait();

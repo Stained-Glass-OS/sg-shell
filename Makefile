@@ -7,14 +7,14 @@ SG_CFLAGS := -O2 -municode -mwindows -Wall -Wextra
 # Console subsystem: gpresult is a command-line tool whose report must reach the
 # console/pipe it is run from, so it links -mconsole, not -mwindows.
 SG_CON_CFLAGS := -O2 -municode -mconsole -Wall -Wextra
-LIBS     = -lshell32 -lshlwapi -lgdi32 -luser32 -lole32 -luuid
+LIBS     = -lshell32 -lshlwapi -lgdi32 -luser32 -lole32 -loleaut32 -luuid -loleacc
 BUILD    = build
 
 PANELS = sg-taskbar sg-start
 # The Control Panel is several files (src/control/) and needs more of Windows.
 CONTROL_SRC  = $(wildcard src/control/*.c)
 CONTROL_LIBS = -lcomctl32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lmsimg32 -liphlpapi -lws2_32 \
-               -lole32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool
+               -lole32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool -lsapi -lwinmm
 # The network programs: sg-netclient.h and a common-controls 6 manifest.
 NET_PANELS = sg-ncpa sg-netflyout
 WINDRES64 ?= x86_64-w64-mingw32-windres
@@ -50,6 +50,8 @@ UNICODE_DATA ?= /usr/share/unicode/UnicodeData.txt
 # src/osk/, their icons drawn at build time.
 MAGNIFY_LIBS = -lshell32 -ldwmapi -lmsimg32 -lgdi32 -luser32 -ladvapi32
 OSK_LIBS     = -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32
+# Narrator (narrator.exe, the screen reader): src/narrator/, UI Automation and SAPI.
+NARRATOR_LIBS = -lole32 -loleaut32 -luuid -loleacc -lsapi -lshell32 -lgdi32 -luser32 -ladvapi32
 # The touch keyboard (sg-touchkbd, TabTip.exe): src/touchkbd/.
 TOUCHKBD_LIBS = -lshell32 -lgdi32 -luser32 -ladvapi32 -lmsimg32
 # The administrative consoles (sg-mmc: services.msc, eventvwr.msc, devmgmt.msc,
@@ -215,6 +217,10 @@ build:
 	@$(WINDRES64) -I src/osk -I $(BUILD) src/osk/osk.rc -O coff -o $(BUILD)/sg-osk-res64.o
 	@$(MINGW64) $(SG_CFLAGS) -Wno-missing-field-initializers -o $(BUILD)/sg-osk64.exe $$(sh tools/sg-verres.sh sg-osk64 $(BUILD) $(WINDRES64)) src/osk/main.c \
 	    $(BUILD)/sg-osk-res64.o $(OSK_LIBS) && echo "built sg-osk (64-bit)"
+	@python3 src/narrator/gen-icon.py $(BUILD)/sg-narrator.ico
+	@$(WINDRES64) -I src/narrator -I $(BUILD) src/narrator/narrator.rc -O coff -o $(BUILD)/sg-narrator-res64.o
+	@$(MINGW64) $(SG_CFLAGS) -Wno-missing-field-initializers -o $(BUILD)/sg-narrator64.exe $$(sh tools/sg-verres.sh sg-narrator64 $(BUILD) $(WINDRES64)) src/narrator/main.c \
+	    $(BUILD)/sg-narrator-res64.o $(NARRATOR_LIBS) && echo "built sg-narrator (64-bit)"
 	@$(MINGW64) $(SG_CFLAGS) -Wno-missing-field-initializers -o $(BUILD)/sg-touchkbd64.exe $$(sh tools/sg-verres.sh sg-touchkbd64 $(BUILD) $(WINDRES64)) src/touchkbd/main.c \
 	    $(TOUCHKBD_LIBS) && echo "built sg-touchkbd (64-bit)"
 	@python3 src/mmc/gen-icons.py $(BUILD)/mmc16.bmp $(BUILD)/mmc32.bmp $(BUILD)/sg-mmc.ico $(BUILD)/sg-eventvwr.ico $(BUILD)/sg-msinfo32.ico \
@@ -631,6 +637,9 @@ test-notify: build
 	@sh test/wordpad-check.sh
 	@sh test/fontview-check.sh
 	@sh test/magnify-check.sh
+	@sh test/narrator-check.sh
+	@sh test/contrast-check.sh
+	@sh test/access-check.sh
 	@sh test/osk-check.sh
 	@sh test/osk-layout-check.sh
 	@sh test/touchkbd-check.sh; rc=$$?; [ $$rc -eq 77 ] && exit 0 || exit $$rc

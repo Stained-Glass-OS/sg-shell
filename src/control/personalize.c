@@ -668,7 +668,7 @@ int personalize_set(int argc, WCHAR **argv)
     const WCHAR *why = L"usage: --set wallpaper PATH [fill|fit|stretch|tile|center|span] | background RRGGBB | "
                        L"accent RRGGBB | mode apps|system light|dark | style classic|rounded|horizon|glass | look classic|rounded|horizon|glass|reset | look export|import PATH | effects animations|slide|shadows|wobbly|moving|transparency on|off | effects open none|fade|zoom | effects minimize none|scale|lamp | desktop WxH | "
                        L"taskbar-look|start-look classic|rounded|horizon|glass | background-animation static|light|cells | "
-                       L"title-scale on|off | metrics | scale PERCENT|auto";
+                       L"title-scale on|off | metrics | scale PERCENT|auto | highcontrast on [THEME]|off|sync | access sticky|filter|toggle|mouse on|off|sync";
     COLORREF c;
     int i;
     if (argc >= 2 && !lstrcmpW(argv[0], L"wallpaper")) {
@@ -676,6 +676,16 @@ int personalize_set(int argc, WCHAR **argv)
         if (argc >= 3) { style = -1; for (i = 0; i < WP_COUNT; i++) if (!lstrcmpiW(argv[2], FIT_KEYS[i])) style = i; }
         why = style < 0 ? L"unknown fit" : pers_set_wallpaper(argv[1], style);
     } else if (argc == 2 && !lstrcmpW(argv[0], L"background") && parse_rgb(argv[1], &c)) why = pers_set_background(c);
+    /* high contrast: on [THEME NAME], off, or sync (the look follows SPI_GETHIGHCONTRAST: explorer's) */
+    else if (argc >= 2 && !lstrcmpW(argv[0], L"highcontrast") && !lstrcmpW(argv[1], L"on"))
+        why = argc > 2 && contrast_scheme_index(argv[2]) < 0 ? L"unknown high contrast theme"
+                                                            : contrast_set(TRUE, argc > 2 ? contrast_scheme_index(argv[2]) : -1);
+    else if (argc == 2 && !lstrcmpW(argv[0], L"highcontrast") && !lstrcmpW(argv[1], L"off")) why = contrast_set(FALSE, -1);
+    else if (argc == 2 && !lstrcmpW(argv[0], L"highcontrast") && !lstrcmpW(argv[1], L"sync")) why = contrast_sync();
+    /* the keyboard's features: access sticky|filter|toggle|mouse on|off, or sync (the compositor follows SPI) */
+    else if (argc == 3 && !lstrcmpW(argv[0], L"access") && (!lstrcmpW(argv[2], L"on") || !lstrcmpW(argv[2], L"off")))
+        why = access_set(argv[1], !lstrcmpW(argv[2], L"on"));
+    else if (argc == 2 && !lstrcmpW(argv[0], L"access") && !lstrcmpW(argv[1], L"sync")) why = access_sync();
     else if (argc == 2 && !lstrcmpW(argv[0], L"accent") && parse_rgb(argv[1], &c)) why = pers_set_accent(c);
     else if (argc == 3 && !lstrcmpW(argv[0], L"mode") && (!lstrcmpW(argv[1], L"apps") || !lstrcmpW(argv[1], L"system")) &&
              (!lstrcmpW(argv[2], L"light") || !lstrcmpW(argv[2], L"dark")))

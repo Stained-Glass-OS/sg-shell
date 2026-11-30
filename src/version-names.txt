@@ -16,6 +16,7 @@ sg-gpresult	Group Policy Results
 sg-kiosk	Kiosk
 sg-linuxapp	Linux App Launcher
 sg-magnify	Magnifier
+sg-narrator	Narrator
 sg-media	Media Player
 sg-mstsc	Remote Desktop Connection
 sg-ncpa	Network Connections
