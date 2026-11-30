@@ -1,3 +1,22 @@
+sg-shell (0.1.0-348) unstable; urgency=medium
+
+  * decide1 (ledger i1134, David 2026-11-28): the fonts Windows programs ask
+    for by name are files of that name in Wine's own fonts directory
+    (/opt/wine-sg/share/wine/fonts, not fontconfig's: Linux programs keep the
+    real names): Arial, Times New Roman, Courier New (Liberation), Calibri
+    (Carlito), Cambria (Caladea), Consolas, Lucida Console (Cascadia Mono),
+    Segoe UI with Semibold/Light/Semilight/Black (Inter), renamed at build
+    time by src/wine-fonts/sg-wine-fonts.py as Valve's Proton does. Chromium's
+    renderer reads the family from the font's file and refused our aliases'
+    files: every Electron/Chromium program (VS Code's editor and terminal)
+    drew these in its default font. No copy carries a Reserved Font Name (OFL
+    condition 3); each says version 1.0, so a real font, once installed,
+    wins. The trademark allow-list notes the font-name exception.
+    test/winefonts-check.sh (new, make test-winefonts); mutant
+    SG_MUTANT_WINEFONTS_KEEP_NAMES.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 30 Nov 2026 15:00:00 -0800
+
 sg-shell (0.1.0-347) unstable; urgency=medium
 
   * shellfix2 (ledger i0759 walk): Settings > System > Multitasking has

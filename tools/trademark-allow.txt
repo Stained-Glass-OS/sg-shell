@@ -8,3 +8,8 @@ src/store/main.c	Windows program	SG Store's choice of an app's build: a Windows 
 src/store/details.c	Windows program	SG Store's details page: where a Windows program (run with Wine) comes from -- what the system runs, not a name for our product
 src/control/set_printers.c	Windows driver	a printer maker's driver for Windows, which the user installs from the maker -- what prints, not a name for our product
 defaults/85-sg-store.reg	^"?(Microsoft )?OneDrive"?$	the Store's catalogue naming Microsoft's own app, which the user installs from it (winget Microsoft.OneDrive) -- not a name for our product
+# Font family names (Arial, Times New Roman, Courier New, Calibri, Cambria, Consolas, Lucida Console, Segoe UI and its
+# Semibold/Light/Semilight/Black) are the compatibility exception (David 2026-11-28, ledger i1134): src/wine-fonts/
+# sg-wine-fonts.py gives them to renamed open fonts in Wine's fonts directory so Windows programs find a font. They
+# are never a name for our product; the product-name rule above is unchanged. (The checker scans for "Windows" and
+# Microsoft's feature names, so the font names need no entry of their own.)

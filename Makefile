@@ -552,6 +552,12 @@ test-icon-sizes:
 test-icons-font:
 	@sh test/icons-font-check.sh; rc=$$?; [ $$rc -eq 77 ] && exit 0 || exit $$rc
 
+# The fonts Windows programs ask for by name are files of that name in Wine's fonts directory
+# (i1134: Chromium's renderer reads the family from the file).
+.PHONY: test-winefonts
+test-winefonts:
+	@sh test/winefonts-check.sh; rc=$$?; [ $$rc -eq 77 ] && exit 0 || exit $$rc
+
 # "Segoe UI Symbol" is Symbola for GDI and GDI+ (WinDirStat's toolbar icons).
 .PHONY: test-symbol-font
 test-symbol-font:
