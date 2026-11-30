@@ -106,7 +106,7 @@ static const struct { enum page_id page; const WCHAR *words; } KEYWORDS[] = {
     { PG_SPEECH, L"voice typing dictation microphone speech recognition" },
     { PG_S_EOA_DISPLAY, L"text size bigger animations transparency scroll bars" },
     { PG_S_EOA_KEYBOARD, L"sticky keys filter keys toggle keys underline access keys" },
-    { PG_S_EOA_MOUSE, L"pointer size cursor" },
+    { PG_S_EOA_MOUSE, L"pointer size cursor mouse keys numeric keypad" },
     { PG_S_EOA_MAGNIFIER, L"magnifier zoom lens docked full screen invert colours colors" },
     { PG_S_EOA_CONTRAST, L"high contrast theme black white colours colors" },
     { PG_S_EOA_NARRATOR, L"narrator screen reader voice read aloud speech blind" },

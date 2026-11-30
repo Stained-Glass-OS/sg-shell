@@ -27,6 +27,7 @@ enum {
     CMD_NAR_ON, CMD_NAR_KEY, CMD_NAR_START, CMD_NAR_VOICE, CMD_NAR_SPEED, CMD_NAR_PITCH, CMD_NAR_VOLUME,
     CMD_NAR_CHARS, CMD_NAR_WORDS,
     CMD_HC_ON, CMD_HC_THEME, CMD_HC_APPLY, CMD_HC_KEY,
+    CMD_MK_ON, CMD_MK_NUMLOCK,
 };
 
 void set_build_eoa_display(void)
@@ -391,6 +392,17 @@ void set_build_eoa_mouse(void)
     y = st_para(y - S(6), L"Programs use the new size the next time they start.");
     y = st_head(y, L"Pointer trails");
     st_toggle(&y, L"Show pointer trails", trails > 1, CMD_TRAILS);
+    {
+        /* Mouse Keys act in the compositor (access.c): the keypad moves the pointer */
+        MOUSEKEYS mk = { sizeof(mk) };
+        SystemParametersInfoW(SPI_GETMOUSEKEYS, sizeof(mk), &mk, 0);
+        y = st_head(y, L"Control your mouse with a keypad");
+        st_toggle(&y, L"Turn on Mouse Keys to use the numeric keypad to move the mouse pointer",
+                  (mk.dwFlags & MKF_MOUSEKEYSON) != 0, CMD_MK_ON);
+        y = st_para(y - S(6), L"Press left Alt + left Shift + Num Lock to turn Mouse Keys on and off. 5 clicks, + double-clicks, "
+                              L"0 holds the button down and . lets it go; / chooses the left button and - the right.");
+        st_checkbox(&y, L"Only use Mouse Keys when Num Lock is on", (mk.dwFlags & MKF_REPLACENUMBERS) != 0, CMD_MK_NUMLOCK);
+    }
 }
 
 BOOL set_cmd_eoa(int id, int code, HWND ctl)
@@ -446,6 +458,15 @@ BOOL set_cmd_eoa(int id, int code, HWND ctl)
         }
         return TRUE;
     case CMD_TRAILS: SystemParametersInfoW(SPI_SETMOUSETRAILS, on ? 7 : 0, NULL, F); return TRUE;
+    case CMD_MK_ON: case CMD_MK_NUMLOCK: {
+        MOUSEKEYS mk = { sizeof(mk) };
+        DWORD bit = id == CMD_MK_ON ? MKF_MOUSEKEYSON : MKF_REPLACENUMBERS;
+        SystemParametersInfoW(SPI_GETMOUSEKEYS, sizeof(mk), &mk, 0);
+        mk.dwFlags = on ? mk.dwFlags | bit : mk.dwFlags & ~bit;
+        SystemParametersInfoW(SPI_SETMOUSEKEYS, sizeof(mk), &mk, F);
+        access_apply();
+        return TRUE;
+    }
     }
     return FALSE;
 }

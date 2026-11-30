@@ -1,3 +1,12 @@
+sg-shell (0.1.0-351) unstable; urgency=medium
+
+  * access1 (ledger i0954): Settings > Ease of Access > Mouse pointer: "Turn
+    on Mouse Keys to use the numeric keypad to move the mouse pointer" and
+    "Only use Mouse Keys when Num Lock is on" (MOUSEKEYS flags, told to the
+    compositor, which moves the pointer: sg-compositor 0.2.0+sg90).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 30 Nov 2026 15:45:13 -0800
+
 sg-shell (0.1.0-350) unstable; urgency=medium
 
   * access1 (ledger i0950, i0952): Narrator (narrator.exe, Win+Ctrl+Enter),
