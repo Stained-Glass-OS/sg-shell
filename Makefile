@@ -664,7 +664,6 @@ test-notify: build
 	@sh test/snip-check.sh
 	@sh test/charmap-check.sh
 	@sh test/envvars-check.sh
-	@sh test/vcruntime-check.sh
 	@sh test/cplfile-check.sh
 	@sh test/runas-check.sh
 	@sh test/scripts-verbs-check.sh

@@ -1468,11 +1468,18 @@ int app_portable_elevated(app_t *a, const WCHAR *file)
 }
 
 /* What the system already provides, so a package's dependency on it is met:
- * the Visual C++ runtimes are Wine's own (msvcp140, vcruntime140...), and
- * installing Microsoft's over them would only replace them. */
+ * nothing, any more. The Visual C++ redistributable (Microsoft.VCRedist.*) was
+ * taken as Wine's own runtime, but Wine has no MFC: TortoiseGit, which winget
+ * says needs it, could not start (mfc140u.dll not found). Its catalogue entries
+ * (376, 377) say whether Microsoft's is installed, as winget looks; installed, it
+ * leaves Wine's msvcp140 and vcruntime140 in use (they are loaded first) and adds
+ * MFC (apps14, ledger i1211). */
 static BOOL dep_provided(const WCHAR *id)
 {
+#ifdef SG_MUTANT_VCREDIST_PROVIDED
     return !_wcsnicmp(id, L"Microsoft.VCRedist.", 19);
+#endif
+    return FALSE;
 }
 
 #define DEPS_KEY STORE_KEY L"\\Dependencies"

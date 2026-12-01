@@ -602,6 +602,7 @@ Windows Registry Editor Version 5.00
 "Tier"="windows"
 "Source"="winget:Winamp.Winamp"
 "DetectName"="Winamp"
+"Depends"="Microsoft.VCRedist.2015+.x86"
 "Icon"="https://framerusercontent.com/images/rswrlRKY76L6M11q49AUUPxWG3Y.png"
 
 [HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\40]
@@ -6139,6 +6140,37 @@ Windows Registry Editor Version 5.00
 "Icon"="https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/org.kde.digikam.png"
 "Linux"="L18"
 
+; The Visual C++ 2015-2022 redistributable: Wine has the runtime itself (msvcp140, vcruntime140 and the
+; rest) but not MFC, which programs such as TortoiseGit need (mfc140u.dll); the system does not claim
+; to have it (wine-sg 8622), so a program's installer, or the store for a package that depends on it,
+; installs Microsoft's. The x64 one brings the x86 one too: a program missing mfc140u.dll may be either.
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\376]
+"Name"="Visual C++ runtime (64-bit)"
+"Publisher"="Microsoft"
+"Description"="What programs written with Microsoft's Visual C++ 2015-2022 need: MFC (mfc140u.dll) and the C++ runtime, for programs such as TortoiseGit. Installs the 32-bit one too."
+"Category"="Development"
+"Colour"=dword:0068217a
+"Tier"="windows"
+"Source"="winget:Microsoft.VCRedist.2015+.x64"
+"DetectName"="Microsoft Visual C++ * Redistributable (x64)"
+"Depends"="Microsoft.VCRedist.2015+.x86"
+"License"="Proprietary: Microsoft's licence (free to use with the programs that need it; not open source)"
+"Homepage"="https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist"
+"Icon"="https://www.microsoft.com/favicon.ico"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\377]
+"Name"="Visual C++ runtime (32-bit)"
+"Publisher"="Microsoft"
+"Description"="What 32-bit programs written with Microsoft's Visual C++ 2015-2022 need: MFC (mfc140u.dll) and the C++ runtime."
+"Category"="Development"
+"Colour"=dword:0068217a
+"Tier"="windows"
+"Source"="winget:Microsoft.VCRedist.2015+.x86"
+"DetectName"="Microsoft Visual C++ * Redistributable (x86)"
+"License"="Proprietary: Microsoft's licence (free to use with the programs that need it; not open source)"
+"Homepage"="https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist"
+"Icon"="https://www.microsoft.com/favicon.ico"
+
 ; App package frameworks Windows comes with, which app packages' winget
 ; manifests leave out: when PackageManager says one is missing (0x80073CF3,
 ; "Provide the framework NAME"), the store installs its winget package and
@@ -6158,3 +6190,7 @@ Windows Registry Editor Version 5.00
 ; Missing, and sg-notify asks whether to install it (sg-store --page).
 [HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Runtimes]
 "msvbvm60.dll"="127"
+"mfc140u.dll"="376"
+"mfc140.dll"="376"
+"mfcm140u.dll"="376"
+"mfcm140.dll"="376"

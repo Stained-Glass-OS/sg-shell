@@ -196,7 +196,7 @@ build_mut() { # define outfile
     "$MINGW" -municode -mwindows -O1 -Wno-missing-field-initializers -I"$HERE/src/browser" -I"$HERE/src/store" -I"$HERE/src/zip" \
         "-D$1" -o "$2" $STORE_SRC $STORE_LIBS 2>>"$T/cc.log"
 }
-for m in NOHASH LINUXMIXED LINUXBYNAME SUBSTRING NOUPDATE ANYTYPE NOZIP NOSEARCH NOCUSTOM NOLAUNCH NOELEVATE NOWOWCU NOPLUS NODESKTOP NODEPINSTALL NOUNINSTALL NOPAIR NOICON NOQUEUE NOQUIET NOIEXPRESS NOCABDLL WHOLEHIT BATCH_PER_APP HELPER_ANYONE STORE_ALWAYS_LIGHT NO_SELECT_ALL MULTI_INSTANCE NOTREE NONESTEDFILE SYSTEMUNINSTALL NOINNOSCOPE NOSWEEP NODEPENDS DEPRECORD PIDREUSE NO429RETRY NOBESTMATCH NOREGISTER SHOWPARTS NONSISSILENT NOCHROMIUMFORCE NOINVOKER NOUNINVOKER NOMACHINEELEVATE NOUNINSTARGS NOINSTALLARGS NOMSIQUIET NOFORGET NOCLOSEAPP NOPARTS NSISTAIL NODISKHINT NOINSTALLTREE NOELEVATEDTREE NEEDEDBYSYSTEM ALTSKIP NOSQUASH NOAFTERWAIT NOPINDEPENDS NOSUCCESSCODES NOSTOREDEP NOOTHERBUILD RECORDASUSER NOCAB64 ADMINMACHINE NOSCOPEPIN NOMIRROR WAITLASTMESSAGE NOSTARTLINK NOSEED SEEDEMPTYKEPT NOCDN NOCDNHASH NOREGISTERWAIT NODETECTREGISTER SHALLOWSTART KEEPSTORELINK NOMSIELEVATE NOPORTABLE ONEFILE PARTBYCMD NOMSIX PKGFIRST WRAPPEDLEAVE NOFRAMEWORK NOSHUTDOWN DOTNAME NOREPLACEARGS UNINSTNAMED NOSUITEFOLDER KEEPDEADLINKS PACKAGE_NO_MANIFEST NOCATALOGELEVATE NOCATALOGSCOPE CACHEDSETUP CONSOLEICON; do
+for m in NOHASH LINUXMIXED LINUXBYNAME SUBSTRING NOUPDATE ANYTYPE NOZIP NOSEARCH NOCUSTOM NOLAUNCH NOELEVATE NOWOWCU NOPLUS NODESKTOP NODEPINSTALL NOUNINSTALL NOPAIR NOICON NOQUEUE NOQUIET NOIEXPRESS NOCABDLL WHOLEHIT BATCH_PER_APP HELPER_ANYONE STORE_ALWAYS_LIGHT NO_SELECT_ALL MULTI_INSTANCE NOTREE NONESTEDFILE SYSTEMUNINSTALL NOINNOSCOPE NOSWEEP NODEPENDS DEPRECORD PIDREUSE NO429RETRY NOBESTMATCH NOREGISTER SHOWPARTS NONSISSILENT NOCHROMIUMFORCE NOINVOKER NOUNINVOKER NOMACHINEELEVATE NOUNINSTARGS NOINSTALLARGS NOMSIQUIET NOFORGET NOCLOSEAPP NOPARTS NSISTAIL NODISKHINT NOINSTALLTREE NOELEVATEDTREE NEEDEDBYSYSTEM ALTSKIP NOSQUASH NOAFTERWAIT NOPINDEPENDS NOSUCCESSCODES NOSTOREDEP NOOTHERBUILD RECORDASUSER NOCAB64 ADMINMACHINE NOSCOPEPIN NOMIRROR WAITLASTMESSAGE NOSTARTLINK NOSEED SEEDEMPTYKEPT NOCDN NOCDNHASH NOREGISTERWAIT NODETECTREGISTER SHALLOWSTART KEEPSTORELINK NOMSIELEVATE NOPORTABLE ONEFILE PARTBYCMD NOMSIX PKGFIRST WRAPPEDLEAVE NOFRAMEWORK NOSHUTDOWN DOTNAME NOREPLACEARGS UNINSTNAMED NOSUITEFOLDER KEEPDEADLINKS PACKAGE_NO_MANIFEST NOCATALOGELEVATE NOCATALOGSCOPE CACHEDSETUP CONSOLEICON VCREDIST_PROVIDED; do
     build_mut "SG_MUTANT_$m" "$T/mut-$(echo $m | tr 'A-Z' 'a-z').exe" || fail "mutant $m does not build: $(tail -3 "$T/cc.log")"
 done
 
@@ -1237,7 +1237,24 @@ Installers:
       MinimumVersion: 1.0
     - PackageIdentifier: Microsoft.VCRedist.2015+.x64
 EOF
+# the Visual C++ redistributable: the system does not claim it (wine-sg 8622, i1211), so it is installed
+# like any dependency, and its catalogue entry (as 376) tells whether it is there
+mkdir -p "$W/api/m/Microsoft/VCRedist/2015+" "$W/raw/m/Microsoft/VCRedist/2015+/x64/14.52.37029.0"
+printf '[{"name": "14.52.37029.0", "type": "dir"}]' > "$W/api/m/Microsoft/VCRedist/2015+/x64"
+cat > "$W/raw/m/Microsoft/VCRedist/2015+/x64/14.52.37029.0/Microsoft.VCRedist.2015+.x64.installer.yaml" <<EOF
+PackageIdentifier: Microsoft.VCRedist.2015+.x64
+PackageVersion: 14.52.37029.0
+InstallerType: nullsoft
+Installers:
+- Architecture: x64
+  InstallerSwitches:
+    Silent: /S /vcredist
+  InstallerUrl: http://127.0.0.1:$PORT/files/store-fake.exe
+  InstallerSha256: $SHA
+EOF
 app 10 'Needy App' Development windows 'winget:Fake.Needy' 'Needy App'
+app 1V 'Visual C++ runtime (64-bit)' Development windows 'winget:Microsoft.VCRedist.2015+.x64' 'Microsoft Visual C++ * Redistributable (x64)'
+VCARP='HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\{0d1e2f3a-gate-vcredist}'
 wineserver -w
 needy() { SG_FAKE_KEY=NeedyApp SG_FAKE_DISPLAY='Needy App' SG_FAKE_VERSION=1.0 SG_FAKE_DIR='Needy App' \
               wine "${SG_MUT:-$EXE}" --install 10 >/dev/null 2>&1; }
@@ -1246,18 +1263,35 @@ needy; ec=$?
 [ "$ec" = 0 ] && pass "--install of a package with dependencies succeeds" || fail "install 10 exit $ec: $(cat "$D.result" 2>/dev/null)"
 [ "$(grep -n -- '/dep-installed' "$G/setup.log" 2>/dev/null | head -1 | cut -d: -f1)" = 1 ] && grep -q -- '/needy' "$G/setup.log" \
     && pass "its dependency is installed first, then the package" || fail "setup.log: $(tr '\n' '|' < "$G/setup.log" 2>/dev/null)"
-tail -n +"$((hl + 1))" "$T/http.log" | grep -qi vcredist && fail "the Visual C++ runtime was fetched" \
-    || pass "the Visual C++ runtime, which the system provides, is not fetched"
+vl=$(grep -n -- '/vcredist' "$G/setup.log" 2>/dev/null | head -1 | cut -d: -f1); nl=$(grep -n -- '/needy' "$G/setup.log" 2>/dev/null | head -1 | cut -d: -f1)
+[ -n "$vl" ] && [ -n "$nl" ] && [ "$vl" -lt "$nl" ] && tail -n +"$((hl + 1))" "$T/http.log" | grep -qi vcredist \
+    && pass "the Visual C++ redistributable it needs, not on the system, is fetched and installed first (TortoiseGit's MFC)" \
+    || fail "the Visual C++ redistributable was not installed: setup.log $(tr '\n' '|' < "$G/setup.log" 2>/dev/null)"
+# Microsoft's redistributable, installed, has its entry (its bundle's, in the 32-bit view)
+wine reg add "$VCARP" /v DisplayName /d 'Microsoft Visual C++ v14 Redistributable (x64) - 14.52.37029' /reg:32 /f >/dev/null 2>&1
+wine reg add "$VCARP" /v DisplayVersion /d '14.52.37029.0' /reg:32 /f >/dev/null 2>&1
 needy
-[ "$(grep -c -- '/dep-installed' "$G/setup.log" 2>/dev/null)" = 1 ] && [ "$(grep -c -- '/needy' "$G/setup.log")" = 2 ] \
-    && pass "installed again, the dependency is not installed twice" || fail "setup.log: $(tr '\n' '|' < "$G/setup.log" 2>/dev/null)"
+[ "$(grep -c -- '/dep-installed' "$G/setup.log" 2>/dev/null)" = 1 ] && [ "$(grep -c -- '/vcredist' "$G/setup.log")" = 1 ] \
+    && [ "$(grep -c -- '/needy' "$G/setup.log")" = 2 ] \
+    && pass "installed again, neither dependency is installed twice (the redistributable is found installed)" \
+    || fail "setup.log: $(tr '\n' '|' < "$G/setup.log" 2>/dev/null)"
 wine reg delete 'HKLM\Software\Stained Glass\Store\Dependencies' /f >/dev/null 2>&1
 wine reg delete 'HKCU\Software\Stained Glass\Store\Dependencies' /f >/dev/null 2>&1
+wine reg delete "$VCARP" /reg:32 /f >/dev/null 2>&1
 rm -f "$G/setup.log"
 SG_MUT="$T/mut-nodepinstall.exe" needy
 ! grep -q -- '/dep-installed' "$G/setup.log" 2>/dev/null && pass "MUTANT NODEPINSTALL skips the dependency (gate catches it)" \
     || fail "NODEPINSTALL not detected"
-wine reg delete "$K\\10" /f >/dev/null 2>&1; ununinstall NeedyApp; rm -f "$G/setup.log"; wineserver -w
+wine reg delete 'HKLM\Software\Stained Glass\Store\Dependencies' /f >/dev/null 2>&1
+wine reg delete 'HKCU\Software\Stained Glass\Store\Dependencies' /f >/dev/null 2>&1
+rm -f "$G/setup.log"
+SG_MUT="$T/mut-vcredist_provided.exe" needy
+grep -q -- '/dep-installed' "$G/setup.log" 2>/dev/null && ! grep -q -- '/vcredist' "$G/setup.log" \
+    && pass "MUTANT VCREDIST_PROVIDED takes the redistributable as the system's and skips it (gate catches it)" \
+    || fail "VCREDIST_PROVIDED not detected: $(tr '\n' '|' < "$G/setup.log" 2>/dev/null)"
+wine reg delete 'HKLM\Software\Stained Glass\Store\Dependencies' /f >/dev/null 2>&1
+wine reg delete 'HKCU\Software\Stained Glass\Store\Dependencies' /f >/dev/null 2>&1
+wine reg delete "$K\\10" /f >/dev/null 2>&1; wine reg delete "$K\\1V" /f >/dev/null 2>&1; ununinstall NeedyApp; rm -f "$G/setup.log"; wineserver -w
 # what the catalogue says a package needs beside its manifest (Depends): DYMO Connect's setup skips its
 # .NET 8 prerequisite when silent
 mkdir -p "$W/raw/f/Fake/Lonely/1.0"; printf '[{"name": "1.0", "type": "dir"}]' > "$W/api/f/Fake/Lonely"

@@ -1,3 +1,28 @@
+sg-shell (0.1.0-359) unstable; urgency=medium
+
+  * apps14 (ledger i1211): the Visual C++ redistributable is installed when a program needs it,
+    as on Windows. defaults/41-sg-vcruntime.reg marked it installed (VisualStudio\14.0\VC\Runtimes)
+    and SG Store skipped every Microsoft.VCRedist.* dependency as the system's, but Wine has no
+    MFC: TortoiseGit installed and could not start (mfc140u.dll not found). The .reg file is gone
+    (wine-sg 10.0-1275 removes the registration it left), the store installs the dependency like
+    any other, and the catalogue has the redistributables (376 x64, which brings 377 x86 along) to
+    tell whether Microsoft's is there; a program missing mfc140u.dll, mfc140.dll or mfcm140(u).dll
+    is offered 376 (Store\Runtimes, wine-sg 0817). Winamp's installer runs the x86 one it carries
+    with no arguments when the system has none (its window waited for "I agree"): the store installs
+    it first (Depends). QA VM (next45 + wine-sg 8622): Store install of TortoiseGit brings Git and
+    Microsoft's 14.52 runtime; TortoiseGit runs, Wine's ucrtbase/vcruntime140/msvcp140 still in use.
+    Test: store-check G2 (the redistributable is fetched and installed first when absent, not twice
+    once its entry is there; mutant VCREDIST_PROVIDED); test/vcruntime-check.sh removed.
+  * apps14 (ledger i1233): fonts added to Wine's data directory (this package's or wine-sg's: a
+    trigger on /opt/wine-sg/share/wine/fonts) reach HKLM's Fonts key -- DirectWrite, Chromium-based
+    programs -- without a reboot: postinst runs a program as SYSTEM in the machine's running Windows
+    system, which brings the key up to date (wine-sg 10.0-1275, 8621). QA VM: a font copied in, then
+    that program: alice's DirectWrite finds it (with next45's Wine, not until a reboot).
+  * Depends: wine-sg (>= 10.0-1275), which no longer claims the redistributable and brings new
+    fonts to HKLM's Fonts key from a SYSTEM program (8621, 8622).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Tue, 01 Dec 2026 12:30:00 -0800
+
 sg-shell (0.1.0-358) unstable; urgency=medium
 
   * Settings > Updates: Install now and Update history (GitHub #25, David

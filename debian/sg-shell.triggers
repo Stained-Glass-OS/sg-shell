@@ -1,0 +1,3 @@
+# Fonts in Wine's data directory changed (wine-sg's or this package's): postinst has a SYSTEM
+# program bring HKLM's Fonts key up to date (wine-sg 8621, ledger i1233)
+interest-noawait /opt/wine-sg/share/wine/fonts

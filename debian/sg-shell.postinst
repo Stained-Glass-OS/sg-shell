@@ -7,5 +7,21 @@ if [ "$1" = configure ]; then
     /usr/libexec/stained-glass/sg-location apply >/dev/null 2>&1 || true
     systemctl try-restart geoclue.service >/dev/null 2>&1 || true
 fi
+
+# Fonts in Wine's data directory came or went (this package's, or wine-sg's: the trigger on
+# /opt/wine-sg/share/wine/fonts). Installed on Windows, a font is in HKLM's Fonts key for the next
+# program; here a program of the Windows system's own account (SYSTEM) brings that key up to date
+# (wine-sg 8621: a process finds the fonts changed since the key was last written), so DirectWrite --
+# Chromium-based programs -- has them without a reboot (ledger i1233). Only with the machine's
+# Windows system running; at boot sg-prefix-init's programs do it.
+if [ "$1" = configure ] || [ "$1" = triggered ]; then
+    if [ -d /run/systemd/system ] && systemctl is-active --quiet sg-wineserver.service 2>/dev/null &&
+       [ -r /usr/lib/stained-glass/sg-common.sh ] && id sgsystem >/dev/null 2>&1; then
+        runuser -u sgsystem -- sh -c '. /usr/lib/stained-glass/sg-common.sh; sg_wine_env; unset DISPLAY WAYLAND_DISPLAY
+            SG_WINSTATION="__wineservice_winstation\Default"; export SG_WINSTATION
+            WINEDEBUG=-all WINEDLLOVERRIDES="winemenubuilder.exe=d;explorer.exe=d" exec timeout 120 wine cmd.exe /c exit' \
+            </dev/null >/dev/null 2>&1 || true
+    fi
+fi
 #DEBHELPER#
 exit 0

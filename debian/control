@@ -9,7 +9,7 @@ Rules-Requires-Root: no
 
 Package: sg-shell
 Architecture: all
-Depends: ${misc:Depends}, wine-sg (>= 10.0-1269) | wine, fonts-inter, fonts-liberation, xdotool,
+Depends: ${misc:Depends}, wine-sg (>= 10.0-1275) | wine, fonts-inter, fonts-liberation, xdotool,
          fonts-crosextra-carlito, fonts-crosextra-caladea, fonts-cascadia-code,
          fonts-noto-cjk, fonts-noto-color-emoji, fonts-symbola,
          python3, sg-session (>= 0.1.0-323), xterm, lxterminal, libglib2.0-bin,
