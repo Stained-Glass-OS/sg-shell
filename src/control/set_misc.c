@@ -693,7 +693,8 @@ BOOL set_cmd_privacy(int id, int code, HWND ctl)
 /* ---- Windows Update ------------------------------------------------------------------------------ */
 /* Check for updates needs no administrator (sg-settingsctl updates check); changing the sources does */
 enum { CMD_CHECK = CMD_PAGE_FIRST + 1, CMD_RESTART = CMD_PAGE_FIRST + 2, CMD_REFRESH = CMD_PAGE_FIRST + 3,
-       CMD_SOURCES = SHIELD_ID(CMD_PAGE_FIRST + 4), CMD_DOWNLOAD_METERED = CMD_PAGE_FIRST + 5 };
+       CMD_SOURCES = SHIELD_ID(CMD_PAGE_FIRST + 4), CMD_DOWNLOAD_METERED = CMD_PAGE_FIRST + 5,
+       CMD_INSTALL = CMD_PAGE_FIRST + 6, CMD_HISTORY = CMD_PAGE_FIRST + 7 };
 
 /* "12.5 MB", "830 KB" */
 static void fmt_bytes(double b, WCHAR *out, int cch)
@@ -742,7 +743,8 @@ void set_build_update(void)
     struct ufacts u;
     struct hentry h[8];
     WCHAR line[400], err[256] = L"";
-    BOOL ok = TRUE, staged = FALSE, downloading = FALSE, metered = FALSE;
+    BOOL ok = TRUE, staged = FALSE, downloading = FALSE, metered = FALSE, installing = FALSE, restart = FALSE;
+    char installed[16] = "";
     char *ans, *prog = NULL, buf[512];
     const char *pos = NULL;
     double all = 0, here = 0;
@@ -751,7 +753,16 @@ void set_build_update(void)
     if (g_upd_fast && g_upd_list) {
         ans = g_upd_list;
         prog = ctl_run(L"updates progress", &ok, NULL, 0, 10000);
-    } else {
+        /* the download or installation ended between the timer's look and this one: the list
+         * kept from before is stale (an installation's updates are gone) -- read it all again */
+        if (prog && !(ctl_line(prog, "DOWNLOADING", NULL, buf, sizeof(buf)) && !strcmp(buf, "yes")) &&
+            !(ctl_line(prog, "INSTALLING", NULL, buf, sizeof(buf)) && !strcmp(buf, "yes"))) {
+            free(prog);
+            prog = NULL;
+            g_upd_fast = FALSE;
+        }
+    }
+    if (!g_upd_fast || !g_upd_list) {
         free(g_upd_list);
         g_upd_list = ans = ctl_run(L"updates", &ok, err, ARRAYSIZE(err), 60000);
         prog = NULL;
@@ -765,6 +776,11 @@ void set_build_update(void)
     if (prog && ctl_line(prog, "METERED", NULL, buf, sizeof(buf))) metered = !strcmp(buf, "yes");
 #endif
     staged = staged || u.pending;
+    /* Install now (GitHub #25): under way, how the last one ended, and a restart it waits for */
+    if (prog && ctl_line(prog, "INSTALLING", NULL, buf, sizeof(buf))) installing = !strcmp(buf, "yes");
+    if (prog && ctl_line(prog, "INSTALLED", NULL, buf, sizeof(buf))) lstrcpynA(installed, buf, sizeof(installed));
+    if (prog && ctl_line(prog, "RESTART", NULL, buf, sizeof(buf))) restart = !strcmp(buf, "yes");
+    if (installing) downloading = FALSE;
     while (ans && ctl_line(ans, "UPDATE", &pos, buf, sizeof(buf))) {
         WCHAR pkg[128];
         double size, done;
@@ -772,7 +788,19 @@ void set_build_update(void)
         if (upd_download(prog, pkg, &size, &done)) { all += size; here += done; }
         n++;
     }
-    if (staged) y = st_card(y, IC_G_UPDATE, L"Restart required", L"Updates are downloaded and ready. Restart to install them.");
+    if (installing) {
+        WCHAR a[32], b[32];
+        fmt_bytes(here, a, ARRAYSIZE(a)); fmt_bytes(all, b, ARRAYSIZE(b));
+        if (all > 0 && here < all) _snwprintf(line, ARRAYSIZE(line), L"Downloading: %ls of %ls (%d%%)", a, b, (int)(here * 100 / all));
+        else lstrcpyW(line, L"You can keep using your PC while the updates are installed.");
+        y = st_card(y, IC_G_UPDATE, L"Installing updates", line);
+    } else if (staged) y = st_card(y, IC_G_UPDATE, L"Restart required", L"Updates are downloaded and ready. Restart to install them.");
+#ifndef SG_MUTANT_UPD_NO_RESTART_AFTER
+    else if (restart && !n)
+        y = st_card(y, IC_G_UPDATE, L"Restart required", L"Updates are installed. Restart your PC to finish updating.");
+#endif
+    else if (!strcmp(installed, "failed") && n)
+        y = st_card(y, IC_G_UPDATE, L"Some updates couldn't be installed", L"Try again with Install now, or restart to install them before anyone signs in.");
     else if (downloading) {
         WCHAR a[32], b[32];
         fmt_bytes(here, a, ARRAYSIZE(a)); fmt_bytes(all, b, ARRAYSIZE(b));
@@ -811,9 +839,16 @@ void set_build_update(void)
 #endif
     pos = NULL;
     y += S(4);
-    if (staged) st_button(&y, L"Restart now", CMD_RESTART);
-    if (!downloading && n && !staged && metered) st_button(&y, L"Download", CMD_DOWNLOAD_METERED);
-    else if (!downloading) st_button(&y, (n && !staged) ? L"Download now" : L"Check for updates", CMD_CHECK);
+    if (staged || (restart && !n && !installing)) st_button(&y, L"Restart now", CMD_RESTART);
+    /* Install now (David 2026-12-01, GitHub #25): the updates installed on the running PC, no
+     * restart in between; what takes effect only at the next start asks for one afterwards */
+#ifndef SG_MUTANT_UPD_NO_INSTALL
+    if (n && !installing && !downloading) st_button(&y, L"Install now", CMD_INSTALL);
+#endif
+    if (!installing && !downloading) {
+        if (n && !staged && metered) st_button(&y, L"Download", CMD_DOWNLOAD_METERED);
+        else st_button(&y, (n && !staged) ? L"Download now" : L"Check for updates", CMD_CHECK);
+    }
     st_button(&y, L"Advanced options", CMD_SOURCES);
     if (n) {
         y = st_head(y, staged ? L"Ready to install" : L"Available updates");
@@ -838,12 +873,13 @@ void set_build_update(void)
             else y += S(26);
         }
         if (n > 12) { _snwprintf(line, ARRAYSIZE(line), L"... and %d more", n - 12); y = st_text(y, line); }
-        y = st_para(y, staged ? L"The updates install the next time you restart, before anyone signs in."
-                              : L"Updates download in the background and install the next time you restart.");
+        y = st_para(y, installing ? L"The updates are being installed now. A restart may be needed to finish."
+                       : staged ? L"The updates install the next time you restart, before anyone signs in, or now with Install now."
+                              : L"Updates download in the background and install the next time you restart, or now with Install now.");
     } else if (!ok && err[0]) y = st_para(y, err);
     if (prog != ans) free(prog);
-    g_upd_shown = downloading;
-    if (downloading || g_upd_watch > 0) pg_timer(1500);
+    g_upd_shown = downloading || installing;
+    if (downloading || installing || g_upd_watch > 0) pg_timer(1500);
     y = st_head(y, L"Update history");
     nh = update_history(h, ARRAYSIZE(h));
     for (i = 0; i < nh; i++) {
@@ -851,7 +887,8 @@ void set_build_update(void)
         pg_text(st_x(), y + S(22), st_w(), S(18), g_font_small, COL_SUBTLE, h[i].when, DT_SINGLELINE);
         y += S(46);
     }
-    if (!nh) y = st_para(y, L"No updates have been installed yet.");
+    if (!nh) y = st_para(y, L"No updates have been installed recently.");
+    st_link(&y, L"View all update history", CMD_HISTORY);
     if (u.nsources) {
         y = st_head(y, L"Where updates come from");
         for (i = 0; i < u.nsources; i++) y = st_text(y, u.sources[i]);
@@ -867,7 +904,8 @@ void set_timer_update(void)
 {
     BOOL ok = FALSE;
     char *prog = ctl_run(L"updates progress", &ok, NULL, 0, 10000), buf[64];
-    BOOL downloading = prog && ctl_line(prog, "DOWNLOADING", NULL, buf, sizeof(buf)) && !strcmp(buf, "yes");
+    BOOL downloading = prog && ((ctl_line(prog, "DOWNLOADING", NULL, buf, sizeof(buf)) && !strcmp(buf, "yes")) ||
+                                (ctl_line(prog, "INSTALLING", NULL, buf, sizeof(buf)) && !strcmp(buf, "yes")));
     free(prog);
     if (g_upd_watch > 0) g_upd_watch--;
 #ifdef SG_MUTANT_UPD_TICK_MEMORY
@@ -897,11 +935,23 @@ BOOL set_cmd_update(int id, int code, HWND ctl)
     case CMD_CHECK: g_upd_watch = 20; update_check_now(); return TRUE;   /* watch the download start */
     case CMD_SOURCES: if (run_elevated(L"/admin update-sources")) refresh_when_back(); return TRUE;
     case CMD_RESTART:
-        if (MessageBoxW(g_main, L"Restart now to install the updates? Save your work first.", L"Updates",
+        if (MessageBoxW(g_main, L"Restart now to finish updating? Save your work first.", L"Updates",
                         MB_OKCANCEL | MB_ICONQUESTION) == IDOK)
             ExitWindowsEx(EWX_REBOOT, SHTDN_REASON_MAJOR_OPERATINGSYSTEM | SHTDN_REASON_FLAG_PLANNED);
         return TRUE;
     case CMD_REFRESH: refresh_page(); return TRUE;
+    case CMD_HISTORY: navigate(PG_S_UPDHIST); return TRUE;
+    case CMD_INSTALL:
+    {
+        /* anyone at the PC may (polkit, as the check): sg-update-install.service */
+        WCHAR err[256] = L"";
+        BOOL ok = FALSE;
+        free(ctl_run(L"updates install", &ok, err, ARRAYSIZE(err), 30000));
+        if (!ok) st_status(err[0] ? err : L"The installation could not be started.");
+        g_upd_watch = 20;
+        refresh_page();
+        return TRUE;
+    }
     case CMD_DOWNLOAD_METERED:
     {
         /* the person asks for the download on a metered network (sg-update-download) */
@@ -913,6 +963,130 @@ BOOL set_cmd_update(int id, int code, HWND ctl)
         refresh_page();
         return TRUE;
     }
+    }
+    return FALSE;
+}
+
+/* ---- Update history (GitHub #25) ------------------------------------------------------------------
+ * Every update apt has recorded on this PC, newest first, with each package's version before and
+ * after (sg-settingsctl updates history: history.log and its rotated copies), and the versions of
+ * Stained Glass OS's own packages now -- so "fixed in sg-shell 0.1.0-357" can be checked here.
+ * The list is a list view: thousands of rows (the first installation) scroll in it, and the box
+ * above it filters by package name or version without rebuilding the page. */
+enum { CMD_HIST_FILTER = CMD_PAGE_FIRST + 20, ID_HIST_LIST = CMD_PAGE_FIRST + 21 };
+static char *g_hist;                    /* the last "updates history" answer */
+static WCHAR g_hist_filter[128];
+static HWND g_hist_list;
+
+static BOOL hist_match(const WCHAR *const *f, int n)
+{
+    int i;
+    if (!g_hist_filter[0]) return TRUE;
+    for (i = 0; i < n; i++) {
+        WCHAR a[256], b[128];
+        lstrcpynW(a, f[i], ARRAYSIZE(a)); lstrcpynW(b, g_hist_filter, ARRAYSIZE(b));
+        CharLowerW(a); CharLowerW(b);
+        if (wcsstr(a, b)) return TRUE;
+    }
+    return FALSE;
+}
+
+static void hist_fill(void)
+{
+    const char *p = g_hist;
+    WCHAR when[64] = L"";
+    int row = 0;
+    if (!g_hist_list) return;
+    SendMessageW(g_hist_list, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(g_hist_list, LVM_DELETEALLITEMS, 0, 0);
+    while (p && *p) {
+        const char *nl = strchr(p, '\n');
+        char line[1024];
+        int len = nl ? (int)(nl - p) : lstrlenA(p);
+        if (len >= (int)sizeof(line)) len = sizeof(line) - 1;
+        memcpy(line, p, len); line[len] = 0;
+        p = nl ? nl + 1 : NULL;
+        if (!strncmp(line, "ENTRY ", 6)) {
+            WCHAR *d;
+            ctl_field(line + 6, 0, when, ARRAYSIZE(when));
+            while ((d = wcsstr(when, L"  "))) memmove(d, d + 1, (lstrlenW(d + 1) + 1) * sizeof(WCHAR));
+        } else if (!strncmp(line, "CHANGE ", 7) || !strncmp(line, "MORE ", 5)) {
+            WCHAR act[32], pkg[128], from[96], to[96];
+            const WCHAR *f[5];
+            LVITEMW it = { LVIF_TEXT, row };
+            int c;
+            if (line[0] == 'M') {
+                lstrcpyW(act, L""); _snwprintf(pkg, ARRAYSIZE(pkg), L"... and %S more", line + 5);
+                from[0] = to[0] = 0;
+            } else {
+                ctl_field(line + 7, 0, act, ARRAYSIZE(act)); ctl_field(line + 7, 1, pkg, ARRAYSIZE(pkg));
+                ctl_field(line + 7, 2, from, ARRAYSIZE(from)); ctl_field(line + 7, 3, to, ARRAYSIZE(to));
+                if (!lstrcmpW(from, L"-")) from[0] = 0;
+                if (!lstrcmpW(to, L"-")) to[0] = 0;
+            }
+            f[0] = when; f[1] = act; f[2] = pkg; f[3] = from; f[4] = to;
+            if (!hist_match(f + 2, 3) && !hist_match(f, 1)) continue;
+            it.pszText = (WCHAR *)f[0];
+            if (SendMessageW(g_hist_list, LVM_INSERTITEMW, 0, (LPARAM)&it) < 0) continue;
+            for (c = 1; c < 5; c++) {
+                LVITEMW sub = { LVIF_TEXT, row, c };
+                sub.pszText = (WCHAR *)f[c];
+                SendMessageW(g_hist_list, LVM_SETITEMTEXTW, row, (LPARAM)&sub);
+            }
+            row++;
+        }
+    }
+    SendMessageW(g_hist_list, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(g_hist_list, NULL, TRUE);
+}
+
+void set_build_updhist(void)
+{
+    static const WCHAR *const cols[] = { L"Date", L"Change", L"Package", L"From version", L"To version" };
+    static const int widths[] = { 20, 13, 31, 18, 18 };
+    WCHAR err[256] = L"", name[128], ver[128];
+    BOOL ok = FALSE;
+    const char *pos = NULL;
+    char buf[512];
+    int y = st_title(L"Update history"), w = st_w(), i, n = 0, h;
+    LVCOLUMNW col = { LVCF_TEXT | LVCF_WIDTH };
+
+    free(g_hist);
+    g_hist = ctl_run(L"updates history", &ok, err, ARRAYSIZE(err), 60000);
+    y = st_para(y, L"Every update installed on this PC, newest first, with each package's version before and after. "
+                   L"Type a package name or a version to find it.");
+    y = st_head(y, L"Stained Glass OS components installed now");
+    while (g_hist && ctl_line(g_hist, "VERSION", &pos, buf, sizeof(buf))) {
+        ctl_field(buf, 0, name, ARRAYSIZE(name)); ctl_field(buf, 1, ver, ARRAYSIZE(ver));
+        y = st_row(y, name, ver);
+        n++;
+    }
+    if (!n) y = st_para(y, ok ? L"(none found)" : (err[0] ? err : L"The installed versions could not be read."));
+    y = st_head(y, L"All updates");
+    st_edit(&y, NULL, g_hist_filter, CMD_HIST_FILTER);
+    h = pg_height() - y - S(24);
+    if (h < S(260)) h = S(260);
+    g_hist_list = pg_control(WC_LISTVIEWW, L"", WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+                             st_x(), y, w, h, ID_HIST_LIST);
+    SendMessageW(g_hist_list, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    for (i = 0; i < (int)ARRAYSIZE(cols); i++) {
+        col.cx = w * widths[i] / 100 - S(2); col.pszText = (WCHAR *)cols[i];
+        SendMessageW(g_hist_list, LVM_INSERTCOLUMNW, i, (LPARAM)&col);
+    }
+    hist_fill();
+    if (!ok && err[0]) st_status(err);
+}
+
+BOOL set_cmd_updhist(int id, int code, HWND ctl)
+{
+    if (id == CMD_HIST_FILTER && code == EN_CHANGE) {
+        /* the list only: the edit keeps its focus and caret */
+        GetWindowTextW(ctl, g_hist_filter, ARRAYSIZE(g_hist_filter));
+#ifndef SG_MUTANT_UPDHIST_NO_FILTER
+        hist_fill();
+#endif
+        settings_dump();                /* the gates read the list as it is now */
+        return TRUE;
     }
     return FALSE;
 }

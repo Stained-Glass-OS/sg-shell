@@ -260,6 +260,7 @@ static struct entry g_settings[] = {
     { .name = L"User Accounts", .path = L"control.exe", .args = L"userpasswords", .keywords = L"users account password administrator family", .kind = K_SETTING },
     { .name = L"Personalization", .path = L"ms-settings:personalization", .args = L"", .keywords = L"background wallpaper colors colour theme dark light accent", .kind = K_SETTING },
     { .name = L"Updates", .path = L"ms-settings:windowsupdate", .args = L"", .keywords = L"windows update updates upgrade", .kind = K_SETTING },
+    { .name = L"View update history", .path = L"ms-settings:windowsupdate-history", .args = L"", .keywords = L"update history installed updates versions packages", .kind = K_SETTING },
     { .name = L"Display", .path = L"ms-settings:display", .args = L"", .keywords = L"screen resolution monitor scale", .kind = K_SETTING },
     { .name = L"Internet Options", .path = L"control.exe", .args = L"inetcpl.cpl", .keywords = L"internet proxy browser", .kind = K_SETTING },
     /* Settings' other pages, by their Windows names and words (GitHub #23: "region", "language" and

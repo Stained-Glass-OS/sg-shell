@@ -123,6 +123,7 @@ static const struct { enum page_id page; const WCHAR *words; } KEYWORDS[] = {
     { PG_S_PRIV_CAMERA, L"camera webcam access" },
     { PG_S_PRIV_LOCATION, L"location gps" },
     { PG_S_UPDATE, L"windows update check for updates install restart history" },
+    { PG_S_UPDHIST, L"update history installed updates version versions package packages changelog" },
     { PG_S_DEFENDER, L"virus antivirus malware threat protection defender security scan quarantine clamav" },
     { PG_S_RECOVERY, L"reset restart advanced startup recovery go back previous version restore point system restore undo update rollback" },
 };
@@ -130,7 +131,7 @@ static const struct { enum page_id page; const WCHAR *words; } KEYWORDS[] = {
 /* a page below another (Region > Change data formats) sits under it in the navigation pane */
 static enum page_id nav_page(enum page_id p)
 {
-    return p == PG_S_REGIONFMT ? PG_S_REGION : p;
+    return p == PG_S_REGIONFMT ? PG_S_REGION : p == PG_S_UPDHIST ? PG_S_UPDATE : p;
 }
 
 static int category_of(enum page_id p)
@@ -184,7 +185,7 @@ static const struct { const WCHAR *uri; enum page_id page; } URIS[] = {
     { L"privacy-microphone", PG_S_PRIV_MIC }, { L"privacy-webcam", PG_S_PRIV_CAMERA },
     { L"privacy-location", PG_S_PRIV_LOCATION }, { L"privacy-speech", PG_S_PRIV_GENERAL },
     { L"windowsupdate", PG_S_UPDATE }, { L"windowsupdate-action", PG_S_UPDATE },
-    { L"windowsupdate-history", PG_S_UPDATE }, { L"windowsupdate-options", PG_S_UPDATE },
+    { L"windowsupdate-history", PG_S_UPDHIST }, { L"windowsupdate-options", PG_S_UPDATE },
     { L"windowsupdate-restartoptions", PG_S_UPDATE }, { L"recovery", PG_S_RECOVERY },
     { L"troubleshoot", PG_S_RECOVERY }, { L"activation", PG_S_ABOUT }, { L"windowsdefender", PG_S_DEFENDER },
 };

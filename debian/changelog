@@ -1,3 +1,27 @@
+sg-shell (0.1.0-358) unstable; urgency=medium
+
+  * Settings > Updates: Install now and Update history (GitHub #25, David
+    2026-12-01).
+    - Install now installs the available updates on the running PC
+      (sg-settingsctl updates install, sg-session 0.1.0-323), no restart in
+      between; the page says "Installing updates" while it runs, and
+      "Restart required ... to finish updating" when the kernel, Wine, the
+      compositor or the session changed. The page re-reads the whole list
+      when an installation or download ends between two looks (it kept the
+      stale list).
+    - "View all update history" (also ms-settings:windowsupdate-history and
+      Start's search): Stained Glass OS's components and their versions now,
+      and every update ever installed, newest first, each package's version
+      before and after, in a list that a box above it filters by name or
+      version.
+    - Settings' page dump lists a list view's rows (the gates read them).
+    - Gate test-updhist (updhist-check.sh): PASS; mutants UPD_NO_INSTALL,
+      UPD_NO_RESTART_AFTER, UPDHIST_NO_FILTER caught. updates-page-check
+      still passes.
+  * Depends on sg-session (>= 0.1.0-323).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Tue, 01 Dec 2026 11:40:30 -0800
+
 sg-shell (0.1.0-357) unstable; urgency=medium
 
   * apps13 app walk (ledger i1251): IrfanView and GIMP uninstall silently. IrfanView's uninstaller

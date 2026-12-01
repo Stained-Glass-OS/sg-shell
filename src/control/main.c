@@ -486,6 +486,24 @@ static BOOL CALLBACK dump_child(HWND c, LPARAM lp)
         }
         fwprintf(f, L"\n");
     }
+    if (!lstrcmpiW(cls, WC_LISTVIEWW)) {
+        /* a list view's rows, each column of it (a line of its own: "row ID N: a|b|c") */
+        int i, n = (int)SendMessageW(c, LVM_GETITEMCOUNT, 0, 0), cols;
+        HWND hdr = (HWND)SendMessageW(c, LVM_GETHEADER, 0, 0);
+        cols = hdr ? (int)SendMessageW(hdr, HDM_GETITEMCOUNT, 0, 0) : 1;
+        fwprintf(f, L"rows %d: %d\n", GetDlgCtrlID(c), n);
+        for (i = 0; i < n && i < 200; i++) {
+            int k;
+            fwprintf(f, L"row %d %d: ", GetDlgCtrlID(c), i);
+            for (k = 0; k < cols && k < 8; k++) {
+                LVITEMW it = { 0 };
+                it.iSubItem = k; it.pszText = text; it.cchTextMax = ARRAYSIZE(text); text[0] = 0;
+                SendMessageW(c, LVM_GETITEMTEXTW, i, (LPARAM)&it);
+                fwprintf(f, L"%ls%ls", k ? L"|" : L"", text);
+            }
+            fwprintf(f, L"\n");
+        }
+    }
     return TRUE;
 }
 
