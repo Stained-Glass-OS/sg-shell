@@ -1,3 +1,31 @@
+sg-shell (0.1.0-353) unstable; urgency=medium
+
+  * Windows' classic tabbed applets and Settings leftovers (settings2; ledger
+    i1119, i1118, i1121, i1122, i1123; ships with wine-sg 10.0-1269 and
+    sg-session 0.1.0-311):
+    - File Explorer Options (control folders, Microsoft.FolderOptions,
+      /folderoptions N for Options_RunDLL): General / View / Search as
+      Windows 10's, written where Windows keeps them (Advanced, CabinetState,
+      ShellState via SHGetSetSettings, Search\Preferences), Clear history,
+      Reset Folders, Restore Defaults; WM_SETTINGCHANGE "ShellState".
+    - The classic Sound dialog (control mmsys.cpl[,,N], "mmsys.cpl sounds",
+      Microsoft.Sound): Playback / Recording (sg-settingsctl sound: default
+      device, Properties > Levels; Recording never captures), Sounds (the
+      scheme in HKCU\AppEvents, "Stained Glass Default" / No Sounds, per-event
+      files, Test, Browse), Communications (UserDuckingPreference). Settings >
+      Sound links it. defaults/93-sg-sound-scheme.reg: the machine's scheme
+      (sg-session's own sounds).
+    - Indexing Options (control srchadmin.dll): as Windows shows it with no
+      indexer, the service's state, Search options.
+    - Settings > Notifications: the senders, each on/off and its sound;
+      Power & sleep: On battery power timers on a laptop; Mouse: the primary
+      button reaches every program (compositor left-handed); Storage Sense
+      runs on its schedule through the session, not only at sign-in.
+    Gates test/classic-check.sh (make test-classic, 6 mutants) and
+    test/settings-parity-check.sh (4 new mutants).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 30 Nov 2026 21:14:43 -0800
+
 sg-shell (0.1.0-352) unstable; urgency=medium
 
   * shellfix3 (ledger i0931): sg-admind's format-check and format verbs for

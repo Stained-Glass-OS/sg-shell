@@ -1190,7 +1190,7 @@ const WCHAR *scale_set_auto(void)
 
 /* ---- Sound --------------------------------------------------------------------------------- */
 enum { CMD_OUT = CMD_PAGE_FIRST + 1, CMD_OUT_VOL, CMD_IN, CMD_IN_VOL, CMD_MUTE, CMD_SPEECH, CMD_MICPRIV, CMD_MICTEST,
-       CMD_DEVSOUNDS };
+       CMD_DEVSOUNDS, CMD_SOUNDCPL };
 static HWND g_mictest, g_miclevel;
 
 struct sdev { WCHAR name[200], desc[200]; int vol; BOOL def, muted; };
@@ -1311,6 +1311,7 @@ void set_build_sound(void)
     }
 
     y = st_head(y, L"Related settings");
+    st_link(&y, L"Sound Control Panel", CMD_SOUNDCPL);     /* the classic dialog (mmsys.cpl), as Windows 10 links it */
     st_link(&y, L"Microphone privacy settings", CMD_MICPRIV);
     st_link(&y, L"Speech recognition", CMD_SPEECH);
 }
@@ -1350,6 +1351,9 @@ BOOL set_cmd_sound(int id, int code, HWND ctl)
         return TRUE;
     case CMD_MUTE:
         if ((d = default_of(g_sinks, g_nsinks)) >= 0) sound_set(L"mute", L"sink", g_sinks[d].name, st_checked(ctl) ? L"yes" : L"no");
+        return TRUE;
+    case CMD_SOUNDCPL:
+        ShellExecuteW(NULL, NULL, L"control.exe", L"mmsys.cpl", NULL, SW_SHOWNORMAL);
         return TRUE;
     case CMD_DEVSOUNDS: {
         BOOL ok;
@@ -1402,7 +1406,41 @@ void set_timer_sound(void)
 static const WCHAR PUSH[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications";
 static const WCHAR NOTIFY[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings";
 static const WCHAR SG_NOTIFY[] = L"Software\\Stained Glass\\Notifications";
-enum { CMD_TOASTS = CMD_PAGE_FIRST + 1, CMD_LOCKTOASTS, CMD_SOUNDS, CMD_FOCUS, CMD_TIPS };
+enum { CMD_TOASTS = CMD_PAGE_FIRST + 1, CMD_LOCKTOASTS, CMD_SOUNDS, CMD_FOCUS, CMD_TIPS,
+       CMD_SENDER = CMD_PAGE_FIRST + 100 /* + 2 * sender: on/off, + 1: its sound */ };
+#define MAX_SENDERS 48
+/* the programs that have sent notifications (wine-sg 8653 records each, as
+ * Windows does, under Notifications\Settings\<app id>) */
+static WCHAR g_senders[MAX_SENDERS][256];
+static int g_nsenders;
+
+static void sender_name(const WCHAR *id, WCHAR *out, int cch)
+{
+    WCHAR key[400];
+    const WCHAR *b;
+    out[0] = 0;
+    _snwprintf(key, ARRAYSIZE(key), L"%ls\\%ls", NOTIFY, id);
+    key[ARRAYSIZE(key) - 1] = 0;
+    reg_sz(HKEY_CURRENT_USER, key, L"sg-DisplayName", out, cch);
+    if (out[0]) return;
+    b = wcsrchr(id, L'\\') ? wcsrchr(id, L'\\') + 1 : id;
+    lstrcpynW(out, b, cch);
+    if (wcslen(out) > 4 && !_wcsicmp(out + wcslen(out) - 4, L".exe")) out[wcslen(out) - 4] = 0;
+}
+
+static void load_senders(void)
+{
+    HKEY k;
+    DWORD i, n;
+    g_nsenders = 0;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, NOTIFY, 0, KEY_READ, &k) != ERROR_SUCCESS) return;
+    for (i = 0; g_nsenders < MAX_SENDERS; i++) {
+        n = ARRAYSIZE(g_senders[0]);
+        if (RegEnumKeyExW(k, i, g_senders[g_nsenders], &n, NULL, NULL, NULL, NULL) != ERROR_SUCCESS) break;
+        g_nsenders++;
+    }
+    RegCloseKey(k);
+}
 
 void set_build_notify(void)
 {
@@ -1422,6 +1460,25 @@ void set_build_notify(void)
     y = st_head(y, L"Focus assist");
     st_combo(&y, L"Choose which notifications you see and hear", focus, 3,
              (int)reg_dword(HKEY_CURRENT_USER, SG_NOTIFY, L"FocusAssist", 0) % 3, CMD_FOCUS);
+    /* Windows 10's "Get notifications from these senders": each program that
+     * sent one, on or off, and whether its notifications play a sound */
+    y += S(8);
+    y = st_head(y, L"Get notifications from these senders");
+    load_senders();
+    if (!g_nsenders) y = st_para(y, L"Programs that send notifications are listed here.");
+    {
+        int i;
+        for (i = 0; i < g_nsenders; i++) {
+            WCHAR name[256], key[400], snd[8] = L"x";
+            DWORD size = sizeof(snd);
+            sender_name(g_senders[i], name, ARRAYSIZE(name));
+            _snwprintf(key, ARRAYSIZE(key), L"%ls\\%ls", NOTIFY, g_senders[i]);
+            key[ARRAYSIZE(key) - 1] = 0;
+            st_toggle(&y, name, reg_dword(HKEY_CURRENT_USER, key, L"Enabled", 1) != 0, CMD_SENDER + 2 * i);
+            if (RegGetValueW(HKEY_CURRENT_USER, key, L"SoundFile", RRF_RT_REG_SZ, NULL, snd, &size) != ERROR_SUCCESS) snd[0] = L'x';
+            st_checkbox(&y, L"Play a sound when a notification arrives", snd[0] != 0, CMD_SENDER + 2 * i + 1);
+        }
+    }
 }
 
 BOOL set_cmd_notify(int id, int code, HWND ctl)
@@ -1438,11 +1495,24 @@ BOOL set_cmd_notify(int id, int code, HWND ctl)
         if (code == CBN_SELCHANGE) reg_set_dword(HKEY_CURRENT_USER, SG_NOTIFY, L"FocusAssist", (DWORD)SendMessageW(ctl, CB_GETCURSEL, 0, 0));
         return TRUE;
     }
+    if (id >= CMD_SENDER && id < CMD_SENDER + 2 * g_nsenders) {
+        int i = (id - CMD_SENDER) / 2;
+        WCHAR key[400];
+        _snwprintf(key, ARRAYSIZE(key), L"%ls\\%ls", NOTIFY, g_senders[i]);
+        key[ARRAYSIZE(key) - 1] = 0;
+#ifndef SG_MUTANT_SENDER_NOOP
+        if ((id - CMD_SENDER) % 2 == 0) reg_set_dword(HKEY_CURRENT_USER, key, L"Enabled", st_checked(ctl));
+        /* no sound: an empty SoundFile, as Windows keeps it; a sound: the default one again */
+        else if (st_checked(ctl)) RegDeleteKeyValueW(HKEY_CURRENT_USER, key, L"SoundFile");
+        else reg_set_sz(HKEY_CURRENT_USER, key, L"SoundFile", L"");
+#endif
+        return TRUE;
+    }
     return FALSE;
 }
 
 /* ---- Power & sleep --------------------------------------------------------------------------- */
-enum { CMD_SCREEN = CMD_PAGE_FIRST + 1, CMD_SLEEP, CMD_POWEROPTS, CMD_LID, CMD_LID_AC, CMD_POWERKEY };
+enum { CMD_SCREEN = CMD_PAGE_FIRST + 1, CMD_SLEEP, CMD_POWEROPTS, CMD_LID, CMD_LID_AC, CMD_POWERKEY, CMD_SCREEN_DC, CMD_SLEEP_DC };
 
 /* What the power button and closing the lid do (David 2026-10-03): systemd-
  * logind's settings, for the whole machine, kept in our own drop-in (sg-admind
@@ -1511,9 +1581,9 @@ void set_build_power(void)
     char *ans, buf[128];
     BOOL ok;
     WCHAR err[256] = L"";
-    int y = st_title(L"Power & sleep"), i, screen = 10, sleep = 0;
-    BOOL avail = FALSE;
-    HWND a, b;
+    int y = st_title(L"Power & sleep"), i, screen = 10, sleep = 0, screen_dc = -1, sleep_dc = -1;
+    BOOL avail = FALSE, battery = FALSE;
+    HWND a, b, a2 = NULL, b2 = NULL;
     for (i = 0; i < (int)ARRAYSIZE(MINUTES); i++) {
         if (!MINUTES[i]) lstrcpyW(labels[i], L"Never");
         else if (MINUTES[i] >= 60) _snwprintf(labels[i], ARRAYSIZE(labels[i]), L"%d hour%ls", MINUTES[i] / 60, MINUTES[i] >= 120 ? L"s" : L"");
@@ -1526,13 +1596,21 @@ void set_build_power(void)
         ctl_field(buf, 0, f, ARRAYSIZE(f)); screen = _wtoi(f);
         ctl_field(buf, 1, f, ARRAYSIZE(f)); sleep = _wtoi(f);
         ctl_field(buf, 2, f, ARRAYSIZE(f)); avail = !lstrcmpW(f, L"yes");
+        /* a laptop: Windows' "On battery power" timers too (sg-session 0.1.0-311) */
+        if (ctl_field(buf, 4, f, ARRAYSIZE(f))) screen_dc = _wtoi(f);
+        if (ctl_field(buf, 5, f, ARRAYSIZE(f))) sleep_dc = _wtoi(f);
+        if (ctl_field(buf, 6, f, ARRAYSIZE(f))) battery = !lstrcmpW(f, L"yes");
     }
     free(ans);
     y = st_head(y, L"Screen");
+    if (battery && screen_dc >= 0)
+        a2 = st_combo(&y, L"On battery power, turn off after", items, ARRAYSIZE(MINUTES), minutes_index(screen_dc), CMD_SCREEN_DC);
     a = st_combo(&y, L"When plugged in, turn off after", items, ARRAYSIZE(MINUTES), minutes_index(screen), CMD_SCREEN);
     y = st_head(y, L"Sleep");
+    if (battery && sleep_dc >= 0)
+        b2 = st_combo(&y, L"On battery power, PC goes to sleep after", items, ARRAYSIZE(MINUTES), minutes_index(sleep_dc), CMD_SLEEP_DC);
     b = st_combo(&y, L"When plugged in, PC goes to sleep after", items, ARRAYSIZE(MINUTES), minutes_index(sleep), CMD_SLEEP);
-    if (!ok) { EnableWindow(a, FALSE); EnableWindow(b, FALSE); }
+    if (!ok) { EnableWindow(a, FALSE); EnableWindow(b, FALSE); if (a2) EnableWindow(a2, FALSE); if (b2) EnableWindow(b2, FALSE); }
     if (!avail)
         y = st_para(y, ok ? L"These take effect in a Stained Glass session: they are saved, and applied the next time you sign in."
                           : L"Power settings are not available right now.");
@@ -1564,10 +1642,17 @@ BOOL set_cmd_power(int id, int code, HWND ctl)
         if (run_elevated(args)) refresh_when_back(); else refresh_page();
         return TRUE;
     }
-    if ((id != CMD_SCREEN && id != CMD_SLEEP) || code != CBN_SELCHANGE) return id == CMD_POWEROPTS || id == CMD_LID || id == CMD_LID_AC || id == CMD_POWERKEY;
+    if ((id != CMD_SCREEN && id != CMD_SLEEP && id != CMD_SCREEN_DC && id != CMD_SLEEP_DC) || code != CBN_SELCHANGE)
+        return id == CMD_POWEROPTS || id == CMD_LID || id == CMD_LID_AC || id == CMD_POWERKEY;
     i = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0);
     if (i < 0 || i >= (int)ARRAYSIZE(MINUTES)) return TRUE;
-    _snwprintf(args, ARRAYSIZE(args), L"power %ls %d", id == CMD_SCREEN ? L"--screen" : L"--sleep", MINUTES[i]);
+    _snwprintf(args, ARRAYSIZE(args), L"power %ls %d", id == CMD_SCREEN ? L"--screen" : id == CMD_SLEEP ? L"--sleep" :
+#ifdef SG_MUTANT_BATTERY_AS_AC
+               id == CMD_SCREEN_DC ? L"--screen" : L"--sleep",
+#else
+               id == CMD_SCREEN_DC ? L"--screen-dc" : L"--sleep-dc",
+#endif
+               MINUTES[i]);
     free(ctl_run(args, &ok, err, ARRAYSIZE(err), 5000));
     if (!ok) st_status(err[0] ? err : L"The power setting could not be saved.");
     return TRUE;
@@ -1748,25 +1833,50 @@ static void sense_clean(WCHAR *msg, int cch)
 }
 
 /* sg-settings /storagesense (the Run key): clean when due */
-int storage_sense_main(void)
+/* Is Storage Sense due? Its cadence (StoragePolicy 2048: every 1, 7 or 30
+ * days since it last ran) or, at 0, "during low free disk space" (under a
+ * tenth of the system drive free) */
+static BOOL sense_due(void)
 {
     ULONGLONG last = 0, now;
-    DWORD size = sizeof(last), cadence;
+    DWORD size = sizeof(last), cadence = reg_dword(HKEY_CURRENT_USER, SENSE, L"2048", 0);
     ULARGE_INTEGER avail, total, free_;
-    WCHAR sysdrive[4] = L"C:\\", msg[200];
     FILETIME ft;
-    BOOL due;
-    if (!reg_dword(HKEY_CURRENT_USER, SENSE, L"01", 0)) return 0;
-    cadence = reg_dword(HKEY_CURRENT_USER, SENSE, L"2048", 0);
     GetSystemTimeAsFileTime(&ft);
     now = ((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
     RegGetValueW(HKEY_CURRENT_USER, SENSE, L"sg-LastRun", RRF_RT_REG_QWORD, NULL, &last, &size);
-    if (cadence) due = !last || now - last >= (ULONGLONG)cadence * 864000000000ULL;
-    else due = GetDiskFreeSpaceExW(sysdrive, &avail, &total, &free_) && total.QuadPart &&
-               free_.QuadPart < total.QuadPart / 10;
-    if (!due) return 0;
-    sense_clean(msg, ARRAYSIZE(msg));
-    wprintf(L"%ls\n", msg);
+    if (cadence) return !last || now - last >= (ULONGLONG)cadence * 864000000000ULL;
+    return GetDiskFreeSpaceExW(L"C:\\", &avail, &total, &free_) && total.QuadPart &&
+           free_.QuadPart < total.QuadPart / 10 &&
+           (!last || now - last >= 36000000000ULL);    /* not again within the hour */
+}
+
+/* /storagesense (the Run key Settings > Storage writes): at sign-in, then for
+ * the rest of the session on its schedule -- every day, week or month, or
+ * when the disk runs low -- as Windows' scheduled Storage Sense does, not only
+ * when the person signs in. One per session (a mutex); it ends when Storage
+ * Sense is turned off. SG_SENSE_INTERVAL_MS: how often it looks (the gate's). */
+int storage_sense_main(void)
+{
+    WCHAR msg[200], interval[16] = L"";
+    DWORD every = 15 * 60 * 1000;
+    HANDLE once = CreateMutexW(NULL, TRUE, L"Local\\SG-StorageSense");
+    if (once && GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+    if (GetEnvironmentVariableW(L"SG_SENSE_INTERVAL_MS", interval, ARRAYSIZE(interval)) && _wtoi(interval) > 0)
+        every = (DWORD)_wtoi(interval);
+    for (;;) {
+        if (!reg_dword(HKEY_CURRENT_USER, SENSE, L"01", 0)) break;
+        if (sense_due()) {
+            sense_clean(msg, ARRAYSIZE(msg));
+            wprintf(L"%ls\n", msg);
+            fflush(stdout);
+        }
+#ifdef SG_MUTANT_SENSE_SIGNIN_ONLY
+        break;
+#endif
+        Sleep(every);
+    }
+    if (once) CloseHandle(once);
     return 0;
 }
 

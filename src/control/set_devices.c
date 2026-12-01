@@ -297,7 +297,15 @@ BOOL set_cmd_mouse(int id, int code, HWND ctl)
     const UINT F = SPIF_UPDATEINIFILE | SPIF_SENDCHANGE;
     switch (id) {
     case CMD_PRIMARY:
-        if (code == CBN_SELCHANGE) SystemParametersInfoW(SPI_SETMOUSEBUTTONSWAP, SendMessageW(ctl, CB_GETCURSEL, 0, 0) == 1, NULL, F);
+        if (code == CBN_SELCHANGE) {
+            BOOL right = SendMessageW(ctl, CB_GETCURSEL, 0, 0) == 1, ok;
+            SystemParametersInfoW(SPI_SETMOUSEBUTTONSWAP, right, NULL, F);
+            /* and for every program, Linux ones too: the compositor's
+             * left-handed mode (sg-settingsctl input left-handed) */
+#ifndef SG_MUTANT_SWAP_WINDOWS_ONLY
+            free(ctl_run(right ? L"input left-handed yes" : L"input left-handed no", &ok, NULL, 0, 5000));
+#endif
+        }
         return TRUE;
     case CMD_WHEEL:
         if (code == CBN_SELCHANGE) {

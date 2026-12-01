@@ -1,0 +1,55 @@
+Windows Registry Editor Version 5.00
+
+; Stained Glass OS -- the machine's sound scheme ("Stained Glass Default" in
+; Control Panel > Sound > Sounds): for each program event, the sound Windows
+; programs' system sounds play -- PlaySound(alias), MessageBeep, message boxes,
+; toasts. The sounds are sg-session's own (sounds/make-scheme-sounds.py). An
+; event a user never set plays the machine's (wine-sg 8652); the user's own
+; choice is HKCU\AppEvents\Schemes\Apps\<app>\<event>\.Current, as on Windows.
+; Question has no sound, as in Windows 10's default scheme.
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\SystemAsterisk]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\asterisk.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\SystemExclamation]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\exclamation.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\SystemHand]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\critical-stop.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\.Default]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\default-beep.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\Notification.Default]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\notification.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\SystemNotification]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\system-notification.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\MailBeep]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\mail.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\DeviceConnect]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\device-connect.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\DeviceDisconnect]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\device-disconnect.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\DeviceFail]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\device-fail.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\WindowsUAC]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\uac.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\LowBatteryAlarm]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\battery-low.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\CriticalBatteryAlarm]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\battery-critical.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\.Default\PrintComplete]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\print-complete.wav"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\AppEvents\Schemes\Apps\Explorer\EmptyRecycleBin]
+@="Z:\\usr\\share\\sounds\\stained-glass\\scheme\\recycle.wav"
+

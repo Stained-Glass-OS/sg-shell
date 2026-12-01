@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 #include "control.h"
+#include "classic.h"
 #include "settings.h"
 #include "../sg-mode.h"
 #include "../sg-smooth.h"
@@ -1078,9 +1079,35 @@ static enum page_id resolve(const WCHAR *arg, const WCHAR **cpl, const WCHAR **s
 }
 
 /* open the applet: our page, a hosted .cpl, or a .cpl file named by path */
+/* Windows' classic tabbed applets (classic.c): File Explorer Options
+ * ("control folders", Options_RunDLL), Sound (mmsys.cpl; its tab after ",,"
+ * -- "mmsys.cpl,,1" is Recording -- or "mmsys.cpl sounds") and Indexing
+ * Options. 0: none of them; 1, 2, 3 and *tab. */
+static int g_next_arg_sounds;
+static int classic_applet(const WCHAR *arg, int *tab)
+{
+    const WCHAR *b = wcsrchr(arg, L'\\') ? wcsrchr(arg, L'\\') + 1 : arg, *t;
+    WCHAR base[MAX_PATH];
+    lstrcpynW(base, b, MAX_PATH);
+    if (wcschr(base, L',')) *wcschr(base, L',') = 0;
+    *tab = 0;
+    if (!_wcsicmp(arg, L"folders") || !_wcsicmp(arg, L"Microsoft.FolderOptions")) return 1;
+#ifndef SG_MUTANT_MMSYS_SETTINGS
+    if (!_wcsicmp(base, L"mmsys.cpl") || !_wcsicmp(arg, L"Microsoft.Sound")) {
+        if ((t = wcsstr(arg, L",,"))) *tab = _wtoi(t + 2);
+        else if ((t = wcsstr(arg, L",@"))) *tab = _wtoi(t + 2);
+        if (g_next_arg_sounds) *tab = 2;
+        return 2;
+    }
+#endif
+    if (!_wcsicmp(base, L"srchadmin.dll") || !_wcsicmp(arg, L"Microsoft.IndexingOptions")) return 3;
+    return 0;
+}
+
 static int open_target(const WCHAR *arg, enum page_id *page)
 {
     const WCHAR *cpl, *settings;
+    int tab;
     WCHAR base[MAX_PATH];
     const WCHAR *b = wcsrchr(arg, L'\\') ? wcsrchr(arg, L'\\') + 1 : arg;
     lstrcpynW(base, b, MAX_PATH);
@@ -1091,6 +1118,12 @@ static int open_target(const WCHAR *arg, enum page_id *page)
     }
     if (!_wcsicmp(arg, L"fonts") || !_wcsicmp(arg, L"Microsoft.Fonts") || !_wcsicmp(arg, L"shell:fonts"))
         return open_fonts_folder() ? 1 : 0;
+    /* Windows' classic tabbed applets (classic.c) */
+    switch (classic_applet(arg, &tab)) {
+    case 1: return folderopts_main(tab) == 0 ? 1 : 0;
+    case 2: return sound_main(tab) == 0 ? 1 : 0;
+    case 3: return indexing_main() == 0 ? 1 : 0;
+    }
     /* the firewall's pages are Settings' (Stained Glass Firewall) */
     if (!_wcsicmp(base, L"firewall.cpl") || !_wcsicmp(arg, L"Microsoft.WindowsFirewall"))
         return (INT_PTR)ShellExecuteW(NULL, NULL, L"ms-settings:network-firewall", NULL, NULL, SW_SHOWNORMAL) > 32 ? 1 : 0;
@@ -1178,7 +1211,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
             WCHAR base[MAX_PATH];
             lstrcpynW(base, wcsrchr(a, L'\\') ? wcsrchr(a, L'\\') + 1 : a, MAX_PATH);
             if (wcschr(base, L',')) *wcschr(base, L',') = 0;
-            if (!_wcsicmp(base, L"ncpa.cpl") || !_wcsicmp(a, L"netconnections") || !_wcsicmp(a, L"Microsoft.NetworkConnections"))
+            int ap, tab;
+            static const WCHAR *const applets[] = { NULL, L"File Explorer Options", L"Sound", L"Indexing Options" };
+            g_next_arg_sounds = argc > 3 && !_wcsicmp(argv[3], L"sounds");
+            if ((ap = classic_applet(a, &tab))) wprintf(L"applet=%ls tab=%d\n", applets[ap], tab);
+            else if (!_wcsicmp(base, L"ncpa.cpl") || !_wcsicmp(a, L"netconnections") || !_wcsicmp(a, L"Microsoft.NetworkConnections"))
                 wprintf(L"program=sg-ncpa (else page=%ls)\n", g_pages[PG_NETWORK].title);
             else if ((p = resolve(a, &cpl, &settings)) != PG_COUNT || settings)
                 settings ? wprintf(L"settings=%ls\n", settings) : wprintf(L"page=%ls\n", g_pages[p].title);
@@ -1191,6 +1228,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
         /* the Environment Variables dialog (rundll32 sysdm.cpl,EditEnvironmentVariables) */
         if (!_wcsicmp(argv[1], L"/envvars") || !_wcsicmp(argv[1], L"EditEnvironmentVariables")) return envvars_main(FALSE);
         if (!_wcsicmp(argv[1], L"/admin")) return admin_main(argc - 2, argv + 2);
+        /* rundll32 shell32.dll,Options_RunDLL N (wine-sg's shell32 hands it here) */
+        if (!_wcsicmp(argv[1], L"/folderoptions")) return folderopts_main(argc > 2 ? _wtoi(argv[2]) : 0);
         /* Storage Sense at sign-in (the Run key Settings > Storage writes) */
         if (!_wcsicmp(argv[1], L"/storagesense")) return storage_sense_main();
         /* Stained Glass Firewall's question (the taskbar's network icon starts it) */
@@ -1205,6 +1244,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
             const WCHAR *a = argv[i];
             if ((!_wcsicmp(a, L"/name") || !_wcsicmp(a, L"-name") || !wcscmp(a, L"--page")) && i + 1 < argc) a = argv[++i];
             else if (!_wcsicmp(a, L"/page") && i + 1 < argc) { i++; continue; }
+            g_next_arg_sounds = i + 1 < argc && !_wcsicmp(argv[i + 1], L"sounds");   /* control mmsys.cpl sounds */
             if (open_target(a, &start)) return 0;
             break;
         }

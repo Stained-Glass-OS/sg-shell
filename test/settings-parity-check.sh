@@ -3,7 +3,7 @@
 # Gate for the Settings and Control Panel parity walk (settings1, 2026-11-28):
 #
 #   - control.exe: Windows 10's applets open their pages, not a category --
-#     mmsys.cpl Sound, main.cpl / "control mouse" Mouse, "control keyboard"
+#     (mmsys.cpl: the classic Sound dialog, test/classic-check.sh), main.cpl / "control mouse" Mouse, "control keyboard"
 #     Typing, powercfg.cpl Power & sleep, intl.cpl / Microsoft.RegionAndLanguage
 #     Region, hdwwiz.cpl / Microsoft.DeviceManager Device Manager, and the
 #     canonical names programs pass (Microsoft.Sound, Microsoft.Mouse, ...)
@@ -21,7 +21,10 @@
 #
 # Mutants (make test-settings-parity): CONTROL_APPLETS_CATEGORY,
 # REGION_KEEP_OLD_VALUES, REGION_FORMAT_NOOP, SPEED_WINDOWS_ONLY,
-# REPEAT_WINDOWS_ONLY, TOUCHPAD_TAP_NOOP, SENSE_NOOP each fail it.
+# REPEAT_WINDOWS_ONLY, TOUCHPAD_TAP_NOOP, SENSE_NOOP, and (settings2) SENDER_NOOP, BATTERY_AS_AC,
+# SWAP_WINDOWS_ONLY, SENSE_SIGNIN_ONLY each fail it.
+#   - (settings2) Notifications' senders and their sound; Power & sleep's On battery power timers;
+#     Mouse's primary button for every program; Storage Sense on its schedule
 # Needs wine-sg, Xvfb, xdotool; skips (77) without them. SG_SETTINGS_EXE runs
 # another build; SG_WINE_DIR another Wine.
 set -u
@@ -75,6 +78,7 @@ set -- \$args
 {
 case "\$1" in
 storage) printf 'TRASHED 2\t200\n'; echo OK ;;
+power) printf 'POWER 10\t0\tyes\tno\t5\t15\tyes\tyes\n'; echo OK ;;
 input) [ \$# -eq 1 ] && printf 'SCROLL mouse\tno\nSCROLL touchpad\tno\nSPEED mouse\t10\nSPEED touchpad\t10\nTOUCHPAD yes\tyes\tyes\tyes\tyes\tyes\nREPEAT 600\t25\n'; echo OK ;;
 *) echo OK ;;
 esac
@@ -90,16 +94,16 @@ export SG_SETTINGSCTL="$CTL"
 cp "$EXE" "$T/sg-control64.exe"
 cres() { wine "$T/sg-control64.exe" --resolve "$1" 2>/dev/null </dev/null | tr -d '\r'; }
 ok=1
-for pair in 'mmsys.cpl=settings=ms-settings:sound' 'main.cpl=settings=ms-settings:mousetouchpad' \
+for pair in 'main.cpl=settings=ms-settings:mousetouchpad' \
             'mouse=settings=ms-settings:mousetouchpad' 'keyboard=settings=ms-settings:typing' \
             'powercfg.cpl=settings=ms-settings:powersleep' 'intl.cpl=settings=ms-settings:regionformatting' \
             'international=settings=ms-settings:regionformatting' \
             'Microsoft.RegionAndLanguage=settings=ms-settings:regionformatting' \
             'hdwwiz.cpl=settings=devmgmt.msc' 'Microsoft.DeviceManager=settings=devmgmt.msc' \
-            'Microsoft.Sound=settings=ms-settings:sound' 'Microsoft.Mouse=settings=ms-settings:mousetouchpad' \
+            'Microsoft.Mouse=settings=ms-settings:mousetouchpad' \
             'Microsoft.Keyboard=settings=ms-settings:typing' 'Microsoft.PowerOptions=settings=ms-settings:powersleep' \
             'Microsoft.DefaultPrograms=settings=ms-settings:defaultapps' 'Microsoft.AutoPlay=settings=ms-settings:autoplay' \
-            'C:\Windows\System32\mmsys.cpl,,1=settings=ms-settings:sound' 'appwiz.cpl=page=Programs and Features'; do
+            'appwiz.cpl=page=Programs and Features'; do
     a=${pair%%=*}; w=${pair#*=}
     got=$(cres "$a")
     [ "$got" = "$w" ] || { ok=0; fail "control $a -> '$got', want $w"; }
@@ -233,4 +237,64 @@ if [ $# -eq 2 ]; then
     waitlog '^storage trash 30$' && pass "Clean now: the recycle bin's items over 30 days old (storage trash 30)" \
         || fail "Clean now: sg-settingsctl heard $(tr '\n' '|' < "$LOG")"
 else fail "no Clean now button: $(tr -d '\r' < "$DUMP" | grep '^control Button' | tr '\n' '|')"; fi
+# ---- settings2 ------------------------------------------------------------------------------
+# Notifications: the programs that sent notifications, each on or off, each with its sound
+NS='HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Contoso.Mail'
+reg "$NS" /v sg-DisplayName /d 'Contoso Mail'
+wine start ms-settings:notifications >/dev/null 2>&1
+page_is "Notifications & actions" "ms-settings:notifications"
+sleep 0.5
+has 'Contoso Mail' && pass "Notifications: Get notifications from these senders lists Contoso Mail" \
+    || fail "no sender on Notifications: $(tr -d '\r' < "$DUMP" | grep -v '^control ' | tr '\n' '|' | cut -c1-400)"
+set -- $(tr -d '\r' < "$DUMP" | grep '^control SgSetCtl ' | sed -n '2s/.* at=\([0-9]*\),\([0-9]*\).*/\1 \2/p')
+if [ $# -eq 2 ]; then click_at "$1" "$2"; sleep 0.5
+    [ "$(regq "$NS" Enabled)" = 0x0 ] && pass "a sender turned off: Notifications\\Settings\\<app> Enabled 0" || fail "sender off: Enabled '$(regq "$NS" Enabled)'"
+else fail "no sender switch: $(tr -d '\r' < "$DUMP" | grep '^control SgSetCtl' | tr '\n' '|')"; fi
+set -- $(at Button 'Play a sound when a notification arrives')
+if [ $# -eq 2 ]; then click_at "$1" "$2"; sleep 0.5
+    wine reg query "$NS" /v SoundFile >/dev/null 2>&1 && [ -z "$(regq "$NS" SoundFile)" ] \
+        && pass "a sender's sound turned off: an empty SoundFile" || fail "sender sound: SoundFile '$(regq "$NS" SoundFile)'"
+else fail "no sender sound box"; fi
+
+# Power & sleep on a laptop: the "On battery power" timers reach sg-settingsctl
+wine start ms-settings:powersleep >/dev/null 2>&1
+page_is "Power & sleep" "ms-settings:powersleep"
+sleep 0.5
+has 'On battery power, turn off after' && has 'On battery power, PC goes to sleep after' \
+    && pass "Power & sleep on a laptop: On battery power timers" || fail "no battery timers: $(tr -d '\r' < "$DUMP" | grep -v '^control ' | tr '\n' '|' | cut -c1-300)"
+set -- $(tr -d '\r' < "$DUMP" | grep '^control ComboBox ' | sed -n '1s/.* at=\([0-9-]*\),\([0-9-]*\).*/\1 \2/p')
+if [ $# -eq 2 ]; then
+    : > "$LOG"; pick "$1" "$2" Home
+    waitlog '^power --screen-dc 1$' && pass "On battery power, turn off after 1 minute: power --screen-dc 1" \
+        || fail "battery screen: sg-settingsctl heard $(tr '\n' '|' < "$LOG")"
+else fail "no battery combo"; fi
+
+# Mouse: the primary button reaches every program (the compositor's left-handed mode)
+wine start ms-settings:mousetouchpad >/dev/null 2>&1
+page_is Mouse "ms-settings:mousetouchpad (primary button)"
+sleep 0.5
+set -- $(tr -d '\r' < "$DUMP" | grep '^control ComboBox ' | sed -n '1s/.* at=\([0-9-]*\),\([0-9-]*\).*/\1 \2/p')
+if [ $# -eq 2 ]; then
+    : > "$LOG"; pick "$1" "$2" End
+    waitlog '^input left-handed yes$' && pass "Mouse: primary button Right reaches the compositor (input left-handed yes)" \
+        || fail "primary button: sg-settingsctl heard $(tr '\n' '|' < "$LOG")"
+    pick "$1" "$2" Home
+else fail "no primary button combo"; fi
+
+# Storage Sense on its schedule: it stays for the session and runs again when due, not only at sign-in
+SP='HKCU\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy'
+reg "$SP" /v 01 /t REG_DWORD /d 1; reg "$SP" /v 2048 /t REG_DWORD /d 1; reg "$SP" /v 04 /t REG_DWORD /d 1
+echo old > "$TMPD/sg-old2.tmp"; touch -d '3 days ago' "$TMPD/sg-old2.tmp"
+wine reg delete "$SP" /v sg-LastRun /f >/dev/null 2>&1
+SG_SENSE_INTERVAL_MS=1000 wine "$T/sg-settings64.exe" /storagesense >/dev/null 2>&1 &
+sleep 4
+[ ! -e "$TMPD/sg-old2.tmp" ] && pass "Storage Sense: due at sign-in, it cleaned" || fail "Storage Sense did not run at sign-in"
+echo old > "$TMPD/sg-old3.tmp"; touch -d '3 days ago' "$TMPD/sg-old3.tmp"
+sleep 3
+[ -e "$TMPD/sg-old3.tmp" ] && pass "Storage Sense: not due again within its day" || fail "Storage Sense ran again before it was due"
+wine reg delete "$SP" /v sg-LastRun /f >/dev/null 2>&1     # as if a day had passed
+i=0; while [ -e "$TMPD/sg-old3.tmp" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+[ ! -e "$TMPD/sg-old3.tmp" ] && pass "Storage Sense: due again, it ran by itself in the running session (not only at sign-in)" \
+    || fail "Storage Sense did not run on its schedule"
+reg "$SP" /v 01 /t REG_DWORD /d 0      # off: it ends
 exit $RC
