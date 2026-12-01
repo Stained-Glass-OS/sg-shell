@@ -329,6 +329,13 @@ test-multitask: build
 test-clipboard: build
 	sh test/clipboard-check.sh
 
+# File Explorer's Format... through sg-admind (i0931); mutants must FAIL
+test-format:
+	sh test/format-check.sh
+test-format-mutants:
+	! SG_MUTANT_FORMAT_SYSTEM_DISK=1 sh test/format-check.sh >/dev/null
+	! SG_MUTANT_FORMAT_FAT32_ANY=1 sh test/format-check.sh >/dev/null
+
 test-project: build
 	sh test/project-check.sh
 
@@ -496,6 +503,8 @@ test: build
 	@sh test/settings-teardown-check.sh
 	@sh test/recovery-check.sh
 	@sh test/admind-check.sh
+	@sh test/format-check.sh
+	@sh test/shellnew-check.sh
 	@sh test/store-catalog-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/updates-page-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/metered-toggle-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]

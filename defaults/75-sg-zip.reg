@@ -73,3 +73,8 @@ Windows Registry Editor Version 5.00
 
 [HKEY_LOCAL_MACHINE\Software\Classes\CompressedFolder.SendTo\shell\sendto\command]
 @="\"Z:\\usr\\libexec\\stained-glass\\shell\\sg-zip64.exe\" /create %*"
+
+; File Explorer's New > Compressed (zipped) Folder (shellfix3, Windows' own
+; ShellNew): an empty archive, the end-of-central-directory record alone.
+[HKEY_LOCAL_MACHINE\Software\Classes\.zip\CompressedFolder\ShellNew]
+"Data"=hex:50,4b,05,06,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00

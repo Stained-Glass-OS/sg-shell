@@ -107,3 +107,8 @@ Windows Registry Editor Version 5.00
 ".odt"=""
 ".txt"=""
 ".wri"=""
+
+; File Explorer's New > Rich Text Document (shellfix3, as Windows' .rtf ShellNew):
+; "New Rich Text Document.rtf", an empty RTF document WordPad opens.
+[HKEY_LOCAL_MACHINE\Software\Classes\.rtf\ShellNew]
+"Data"="{\\rtf1}"

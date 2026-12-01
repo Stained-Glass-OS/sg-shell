@@ -87,6 +87,15 @@
 #                            of /etc/samba/stained-glass-shares.conf; refused while
 #                            smbd does not run ("File and printer sharing is
 #                            turned off.", NERR_ServerNotStarted)
+#   format-check DEVICE      File Explorer's Format... (SHFormatDrive): whether
+#                            DEVICE (or the volume mounted at a drive's root, a
+#                            Unix path) may be formatted -- OK with DEVICE, SIZE, FS, LABEL,
+#                            REMOVABLE, AVAILABLE (the file systems mkfs offers);
+#                            FAILED SYSTEM ... for the system's own disk
+#   format DEVICE FAT32|exFAT|NTFS LABEL 0|1 UNIT
+#                            format it (1: quick; 0: zeros first, as Windows'
+#                            full format), unit 0 = default; unmounted first
+#                            and mounted again where it was
 #   restore-point SUBCOMMAND [ID]
 #                            restore points and going back (sg-session's
 #                            sg-snapshot): rollback ID, delete ID, create,
@@ -2141,6 +2150,261 @@ def op_share_remove(args):
     return []
 
 
+# ---- File Explorer's Format... (SHFormatDrive) ------------------------------
+# On Windows formatting a volume needs an administrator (a fixed disk always;
+# removable media under the default "Devices: Allowed to format and eject
+# removable media" = Administrators), and Windows refuses the volume it runs
+# from. Here: never a volume of the disk the system is on -- any disk holding
+# a mount outside /media, /run/media and /mnt, or swap -- nor anything but a
+# partition, a disk with no partitions (a "superfloppy" stick) or a loop
+# device; nor a read-only one. A mounted volume is unmounted first (Windows
+# dismounts it) and mounted again afterwards where it was, or by
+# sg-automount@ for removable media, so its drive letter comes back.
+DEV_DIR = "/dev"
+if TEST:
+    DEV_DIR = os.environ.get("SG_ADMIN_DEV_DIR", DEV_DIR)
+FORMAT_FS = {
+    # Windows' name -> (mkfs, label limit)
+    "FAT32": ("mkfs.vfat", 11),
+    "exFAT": ("mkfs.exfat", 15),
+    "NTFS": ("mkfs.ntfs", 32),
+}
+FORMAT_UNITS = (0, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536)
+FAT_LABEL_BAD = set('*?.,;:/\\|+=<>[]"')
+USER_MOUNT_ROOTS = ("/media/", "/run/media/", "/mnt/")
+# Microsoft basic data, as Windows' partitions for FAT/exFAT/NTFS are typed
+GPT_BASIC_DATA = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"
+LINUX_PART_TYPES = ("0x83", "83", "0fc63daf-8483-4772-8e79-3d69d8477de4")
+
+
+def lsblk_tree():
+    import json
+    out = must(["lsblk", "-J", "-b", "-o",
+                "NAME,PATH,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINTS,RM,RO,HOTPLUG,PARTN,PTTYPE,PARTTYPE"],
+               "The drives could not be listed")
+    try:
+        return json.loads(out).get("blockdevices") or []
+    except ValueError:
+        raise Refused("The drives could not be listed.")
+
+
+def mounts_of(node):
+    return [m for m in (node.get("mountpoints") or []) if m]
+
+
+def all_mounts(node):
+    found = list(mounts_of(node))
+    for child in node.get("children") or []:
+        found += all_mounts(child)
+    return found
+
+
+def user_mount(m):
+    return any(m.startswith(r) for r in USER_MOUNT_ROOTS)
+
+
+def format_resolve(path):
+    """the device of the volume mounted at PATH, a drive's root (File Explorer's drive letters are
+    links to where volumes are mounted); a drive that is a folder of a volume is not one"""
+    if not path.startswith("/") or any(ord(c) < 32 for c in path) or len(path) > 4096:
+        raise Refused("The drive is not valid.")
+    real = os.path.realpath(path)
+    best = None
+    for disk in lsblk_tree():
+        stack = [(disk, disk)]
+        while stack:
+            node, top = stack.pop()
+            for m in mounts_of(node):
+                if m != "[SWAP]" and (real == m or real.startswith(m.rstrip("/") + "/")):
+                    if best is None or len(m) > len(best[0]):
+                        best = (m, node, top)
+            stack += [(c, top) for c in node.get("children") or []]
+    if best is None:
+        raise Refused("The drive is not valid.")
+    m, node, top = best
+    if m != real:
+        if any(x == "[SWAP]" or not user_mount(x) for x in all_mounts(top)):
+            raise Refused("SYSTEM You can't format this volume. It contains the version of Stained Glass "
+                          "OS that you are using. Formatting this volume could cause your computer to "
+                          "stop working.")
+        raise Refused("This drive is a folder of another drive; it cannot be formatted.")
+    return node.get("path") or ""
+
+
+def format_target(device):
+    """(volume, its disk) for DEVICE (or the Unix path of a drive's root), or Refused saying why it
+    is not formattable"""
+    if not device.startswith(DEV_DIR + "/"):
+        device = format_resolve(device)
+    if not re.fullmatch(re.escape(DEV_DIR) + r"/[A-Za-z0-9][A-Za-z0-9_-]{0,63}", device or ""):
+        raise Refused("The drive is not valid.")
+    st = os.lstat(device) if os.path.lexists(device) else None
+    if st is None or not (stat.S_ISBLK(st.st_mode) or (TEST and stat.S_ISREG(st.st_mode))):
+        raise Refused("The drive is not valid.")
+    for disk in lsblk_tree():
+        nodes = [disk] + list(disk.get("children") or [])
+        for node in nodes:
+            if node.get("path") != device:
+                continue
+            mounts = all_mounts(disk)
+            if os.environ.get("SG_MUTANT_FORMAT_SYSTEM_DISK") != "1":
+                if any(m == "[SWAP]" or not user_mount(m) for m in mounts):
+                    raise Refused("SYSTEM You can't format this volume. It contains the version of Stained Glass "
+                                  "OS that you are using. Formatting this volume could cause your computer to "
+                                  "stop working.")
+            kind = node.get("type")
+            if kind not in ("part", "disk", "loop") or node.get("children"):
+                raise Refused("This drive cannot be formatted here (it holds other volumes).")
+            if node.get("ro") in (True, "1", 1):
+                raise Refused("The disk is write-protected.")
+            if node.get("parttype") in ("c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "0xef"):
+                raise Refused("SYSTEM This is an EFI system partition: the computer starts from it.")
+            return node, disk
+    raise Refused("The drive is not valid.")
+
+
+def format_available():
+    # the gate's stand-ins only, never the host's own mkfs
+    where = os.environ.get("SG_ADMIN_PATH", "") if TEST else PATH
+    return [name for name, (prog, _) in FORMAT_FS.items() if shutil.which(prog, path=where)]
+
+
+def op_format_check(args):
+    node, disk = format_target(args[0])
+    removable = node.get("rm") in (True, "1", 1) or disk.get("rm") in (True, "1", 1) or \
+        disk.get("hotplug") in (True, "1", 1)
+    return ["DEVICE %s" % node.get("path"),
+            "SIZE %d" % int(node.get("size") or 0),
+            "FS %s" % (node.get("fstype") or ""),
+            "LABEL %s" % (node.get("label") or ""),
+            "REMOVABLE %d" % (1 if removable else 0),
+            "AVAILABLE %s" % " ".join(format_available())]
+
+
+def format_label(fs, label):
+    limit = FORMAT_FS[fs][1]
+    if any(ord(c) < 32 or c == "\x7f" for c in label) or len(label) > limit:
+        raise Refused("The volume label is not valid.")
+    if fs == "FAT32":
+        if any(ord(c) > 126 or c in FAT_LABEL_BAD for c in label) or len(label.encode()) > 11:
+            raise Refused("The volume label is not valid.")
+        label = label.upper()        # FAT keeps labels in capitals, as Windows writes them
+    elif "\\" in label or "/" in label:
+        raise Refused("The volume label is not valid.")
+    return label
+
+
+def zero_fill(device, size):
+    """a full format writes every sector (Windows since Vista writes zeros)"""
+    chunk = 4 << 20
+    buf = bytes(chunk)
+    done = 0
+    last = -1
+    fd = os.open(device, os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        while not size or done < size:
+            n = chunk if not size else min(chunk, size - done)
+            try:
+                w = os.write(fd, buf[:n])
+            except OSError as e:
+                if e.errno == 28 and not size:   # ENOSPC: the end of a device of unknown size
+                    break
+                raise Refused("The disk could not be written: %s." % e.strerror)
+            if w <= 0:
+                break
+            done += w
+            pct = int(done * 90 / size) if size else 0
+            if pct != last:
+                progress(pct, "Formatting...")
+                last = pct
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def mkfs_argv(fs, device, label, unit):
+    prog = FORMAT_FS[fs][0]
+    if fs == "FAT32":
+        argv = [prog, "-F", "32", "-I"]
+        if unit:
+            argv += ["-S", "512", "-s", str(max(1, unit // 512))]
+        if label:
+            argv += ["-n", label]
+    elif fs == "exFAT":
+        argv = [prog]
+        if unit:
+            argv += ["-c", str(unit)]
+        if label:
+            argv += ["-L", label]
+    else:
+        argv = [prog, "-f", "-F"]       # quick (the zeros, if wanted, are written already); -F: not a partition
+        if unit:
+            argv += ["-c", str(unit)]
+        if label:
+            argv += ["-L", label]
+    return argv + [device]
+
+
+def op_format(args):
+    device, fs, label, quick, unit = args
+    if fs not in FORMAT_FS:
+        raise Refused("The file system is not valid.")
+    if quick not in ("0", "1"):
+        raise Refused("Malformed request.")
+    if not unit.isdigit() or int(unit) not in FORMAT_UNITS:
+        raise Refused("The allocation unit size is not valid.")
+    unit = int(unit)
+    if fs == "FAT32" and unit > 32768:
+        raise Refused("The allocation unit size is not valid.")
+    label = format_label(fs, label)
+    node, disk = format_target(device)
+    device = node["path"]
+    if fs not in format_available():
+        raise Refused("%s is not available on this computer." % fs)
+    size = int(node.get("size") or 0)
+    if fs == "FAT32" and size > 32 << 30 and os.environ.get("SG_MUTANT_FORMAT_FAT32_ANY") != "1":
+        raise Refused("FAT32 is offered for volumes of up to 32 GB; choose exFAT or NTFS.")
+    removable = node.get("rm") in (True, "1", 1) or disk.get("rm") in (True, "1", 1) or \
+        disk.get("hotplug") in (True, "1", 1)
+    was = mounts_of(node)
+    progress(0, "Formatting...")
+    # Windows dismounts the volume first: every program's open files on it are gone
+    for m in was:
+        r = run(["udisksctl", "unmount", "--no-user-interaction", "-b", device], timeout=60)
+        if r.returncode != 0:
+            r = run(["umount", m], timeout=60)
+        if r.returncode != 0:
+            raise Refused("The drive is in use. Close any programs or windows that are using it, and then try again.")
+    log("formatting %s as %s (label %r, %s, unit %s)" % (device, fs, label, "quick" if quick == "1" else "full",
+                                                         unit or "default"))
+    if quick == "0":
+        zero_fill(device, size)
+    must(mkfs_argv(fs, device, label, unit), "The format did not complete", timeout=3600)
+    progress(95, "Formatting...")
+    # a partition typed for Linux would not be seen by Windows: Windows' own type for these
+    if node.get("type") == "part" and node.get("partn") and (node.get("parttype") or "").lower() in LINUX_PART_TYPES:
+        newtype = GPT_BASIC_DATA if disk.get("pttype") == "gpt" else ("0c" if fs == "FAT32" else "07")
+        r = run(["sfdisk", "--no-reread", "--part-type", disk["path"], str(node["partn"]), newtype], timeout=60)
+        if r.returncode != 0:
+            log("partition type not changed: %s" % (r.stderr or r.stdout).strip()[-200:])
+    run(["udevadm", "settle", "--timeout=10"], timeout=30)
+    # back where it was: the drive letter points there
+    if removable:
+        run(["systemctl", "--no-block", "start", "sg-automount@%s.service" % os.path.basename(device)])
+    elif was:
+        opts = []
+        try:
+            import grp
+            opts = ["-o", "gid=%d,umask=0002" % grp.getgrnam(WINE_GROUP).gr_gid]
+        except KeyError:
+            pass
+        r = run(["mount"] + opts + [device, was[0]], timeout=60)
+        if r.returncode != 0:
+            log("not mounted again at %s: %s" % (was[0], (r.stderr or "").strip()[-200:]))
+    progress(100, "Format Complete.")
+    return ["FS %s" % fs, "LABEL %s" % label]
+
+
 OPS = {
     "ping": (op_ping, 0),
     "hostname": (op_hostname, 1),
@@ -2177,6 +2441,8 @@ OPS = {
     "restore-point": (op_restore_point, None),
     "share-add": (op_share_add, 5),
     "share-remove": (op_share_remove, 1),
+    "format-check": (op_format_check, 1),
+    "format": (op_format, 5),
 }
 # how many of the last fields are passwords (never logged)
 SECRET = {"join-domain": 1, "user-add": 1, "user-password": 1, "user-password-own": 2, "network-signin": 1}

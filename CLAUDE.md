@@ -271,6 +271,13 @@ navigate), and the "Create an account" dialog driven by the keyboard. Both
 have been seen to fail: dropping the owner check, logging passwords, and
 writing the accent in the wrong byte order each turn them red.
 
+`test/format-check.sh` (`make test-format`, mutants `make test-format-mutants`) covers the
+`format-check`/`format` verbs behind File Explorer's Format... (wine-sg 9029, SHFormatDrive):
+the system's disk (any disk holding a mount outside /media, /run/media, /mnt, or swap) is
+never formatted ("FAILED SYSTEM ..."); a drive root's Unix path is resolved as root to the
+volume mounted there; FAT32 only up to 32 GB; a full format writes zeros first; the volume is
+unmounted first and mounted again (sg-automount@ for removable media, else where it was).
+
 ## Stained Glass Firewall (set_firewall.c, sg-netflyout)
 
 The firewall itself is sg-session's `sg-firewall` (see its CLAUDE.md). Here:

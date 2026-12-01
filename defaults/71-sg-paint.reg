@@ -44,3 +44,16 @@ Windows Registry Editor Version 5.00
 [HKEY_LOCAL_MACHINE\Software\Classes\.gif\OpenWithList\mspaint.exe]
 [HKEY_LOCAL_MACHINE\Software\Classes\.tif\OpenWithList\mspaint.exe]
 [HKEY_LOCAL_MACHINE\Software\Classes\.tiff\OpenWithList\mspaint.exe]
+
+; File Explorer's New > Bitmap image (shellfix3, as Windows' Paint offers it):
+; "New Bitmap image.bmp", empty (NullFile), which Paint opens as a new picture.
+; Under Paint.Picture, since .bmp opens in Photos: the New menu takes the
+; type's name from the ProgID whose ShellNew it is.
+[HKEY_LOCAL_MACHINE\Software\Classes\Paint.Picture]
+@="Bitmap image"
+
+[HKEY_LOCAL_MACHINE\Software\Classes\Paint.Picture\shell\open\command]
+@="\"Z:\\usr\\libexec\\stained-glass\\shell\\sg-paint64.exe\" \"%1\""
+
+[HKEY_LOCAL_MACHINE\Software\Classes\.bmp\Paint.Picture\ShellNew]
+"NullFile"=""

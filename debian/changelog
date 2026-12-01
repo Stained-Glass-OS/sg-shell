@@ -1,3 +1,18 @@
+sg-shell (0.1.0-352) unstable; urgency=medium
+
+  * shellfix3 (ledger i0931): sg-admind's format-check and format verbs for
+    File Explorer's Format... (wine-sg 9029): the volume mounted at a drive's
+    root, its size, file system, label and the file systems mkfs offers;
+    never a volume of the system's disk; unmounted first, zeros first for a
+    full format, a Linux-typed partition retyped for Windows, mounted again
+    where it was (sg-automount@ for removable media). Gate
+    test/format-check.sh (make test-format, test-format-mutants).
+  * shellfix3 (ledger i1310): the New menu offers Bitmap image, Rich Text
+    Document and Compressed (zipped) Folder, as Windows' (ShellNew keys in
+    defaults 68, 71, 75). Gate test/shellnew-check.sh.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 30 Nov 2026 20:20:35 -0800
+
 sg-shell (0.1.0-351) unstable; urgency=medium
 
   * access1 (ledger i0954): Settings > Ease of Access > Mouse pointer: "Turn
