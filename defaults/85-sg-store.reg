@@ -6041,6 +6041,7 @@ Windows Registry Editor Version 5.00
 "Tier"="windows"
 "Source"="winget:Rustlang.Rustup"
 "DetectName"="Rustup*"
+"UninstallArgs"="=self uninstall -y"
 "Icon"="https://www.rust-lang.org/static/images/favicon-32x32.png"
 
 [HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\368]
@@ -6098,6 +6099,7 @@ Windows Registry Editor Version 5.00
 "DetectName"="Visual Studio Build Tools 2022"
 "Scope"="machine"
 "InstallArgs"="--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+"UninstallArgs"="--quiet --norestart"
 
 [HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\373]
 "Name"="MSYS2"
