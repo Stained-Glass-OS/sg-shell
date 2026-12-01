@@ -54,6 +54,17 @@ awk '/^\[/ {if (hit) printf "%s", buf; buf = ""; hit = 0} {buf = buf $0 "\n"} /^
 awk '/^\[/ {sec=$0} sec ~ /Apps\\154\]/' "$CAT" | grep -q '^"SettingsFile"="%APPDATA%\\\\JAM Software\\\\TreeSize Free\\\\GlobalOptions.xml"$' \
   && awk '/^\[/ {sec=$0} sec ~ /Apps\\154\]/' "$CAT" | grep -q '<UseRibbonUI>False</UseRibbonUI>' \
   && pass "TreeSize Free is seeded to its menu-and-toolbar window" || fail "TreeSize Free has no UseRibbonUI false seed"
+# IrfanView's uninstaller asks "Do you really want to uninstall?" and says "uninstalled" in boxes
+# unless it is given /silent: the Store waited on it (apps13 walk 2026-11-30)
+awk '/^\[/ {sec=$0} sec ~ /Apps\\25\]/' "$CAT" | grep -q '^"UninstallArgs"="/silent"$' \
+  && pass "IrfanView uninstalls silently (/silent)" || fail "IrfanView has no /silent uninstall"
+# GIMP's Inno uninstaller, run with its entry's /SILENT, asked "delete your personal GIMP files?" and
+# waited; /VERYSILENT /SUPPRESSMSGBOXES takes the default (keep them), as TreeSize's
+awk '/^\[/ {sec=$0} sec ~ /Apps\\21\]/' "$CAT" | grep -q '^"UninstallArgs"="=/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"$' \
+  && pass "GIMP uninstalls without its personal-files question" || fail "GIMP's uninstaller is not told /SUPPRESSMSGBOXES"
+# Windows Stellarium and digiKam (apps13 walk: install, open, uninstall), paired with their Linux builds
+grep -q '"Source"="winget:Stellarium.Stellarium"' "$CAT" && grep -q '"Source"="winget:KDE.digiKam"' "$CAT" \
+  && pass "Stellarium and digiKam for Windows are listed" || fail "Stellarium or digiKam for Windows is not listed"
 grep -q '"Source"="linux:apt:secrets"' "$CAT" && pass "GNOME Secrets is listed (David 2026-10-03)" || fail "GNOME Secrets is not listed"
 # SG Mail: ours, from our apt repository; Open runs the desktop entry the
 # package installs, as the Store's Linux apps do (0.1.0-124: an sg-mail.exe

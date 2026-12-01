@@ -394,6 +394,7 @@ Windows Registry Editor Version 5.00
 "Tier"="windows"
 "Source"="winget:GIMP.GIMP.3"
 "DetectName"="GIMP"
+"UninstallArgs"="=/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
 "Icon"="https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/org.gimp.GIMP.png"
 "Linux"="L01"
 
@@ -441,6 +442,7 @@ Windows Registry Editor Version 5.00
 "Tier"="windows"
 "Source"="winget:IrfanSkiljan.IrfanView"
 "DetectName"="IrfanView"
+"UninstallArgs"="/silent"
 "Icon"="https://www.irfanview.com/images/favicon.png"
 
 [HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\26]
@@ -6112,6 +6114,30 @@ Windows Registry Editor Version 5.00
 "DetectName"="MSYS2"
 "UninstallArgs"="=pr --confirm-command"
 "Icon"="https://www.msys2.org/favicon.ico"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\374]
+"Name"="Stellarium"
+"Publisher"="Stellarium"
+"Description"="Planetarium: the sky as it is."
+"Category"="Productivity"
+"Colour"=dword:00f9a825
+"Tier"="windows"
+"Source"="winget:Stellarium.Stellarium"
+"DetectName"="Stellarium"
+"Icon"="https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/org.stellarium.Stellarium.png"
+"Linux"="L150"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\375]
+"Name"="digiKam"
+"Publisher"="KDE"
+"Description"="Photo manager."
+"Category"="Graphics"
+"Colour"=dword:002b6aa8
+"Tier"="windows"
+"Source"="winget:KDE.digiKam"
+"DetectName"="digiKam"
+"Icon"="https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/org.kde.digikam.png"
+"Linux"="L18"
 
 ; App package frameworks Windows comes with, which app packages' winget
 ; manifests leave out: when PackageManager says one is missing (0x80073CF3,
