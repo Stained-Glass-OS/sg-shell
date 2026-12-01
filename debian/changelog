@@ -1,3 +1,46 @@
+sg-shell (0.1.0-356) unstable; urgency=medium
+
+  * access2 (ledger i0955, i1271, i1275, i1276): screen readers, high
+    contrast and Ease of Access, as Windows has them.
+    - Settings' navigation pane can be reached by keyboard at last (it was a
+      control parent the dialog manager looked into, never a tab stop): Tab
+      goes to its search box ("Find a setting") and then its list; for
+      screen readers it is a list "Navigation" -- Back (a push button), Home
+      and the category's pages (list items, the page shown selected), with a
+      focus event as the arrows move. Home's tiles are push buttons named by
+      their category; Settings' and the Control Panel's links read as links.
+      Enter on Home in the pane no longer hangs Settings (user32's mnemonic
+      search looped on a key message for the pane once it was hidden).
+    - High contrast on our own drawing (sg-mode.h: sg_high_contrast,
+      sg_hc_colors): Settings and the Control Panel, Start, the notification
+      centre and the volume, network, battery and calendar flyouts use the
+      system colours alone -- the window colour and its text, the highlight
+      for the accent and selection (hover framed in it where text sits on
+      it), HOTLIGHT links, GRAYTEXT -- and follow it turning on and off.
+    - Start's menus carry their items' text for screen readers (drawn by us,
+      read by oleacc's menu proxy, wine-sg 9364).
+    - Sticky Keys' extras (with sg-compositor's accessx.c): SystemSettings
+      --sethc sticky-latch / sticky-lock / sticky-off (SKF_AUDIBLEFEEDBACK's
+      sounds) and sticky-twokeys (SKF_TWOKEYSOFF: two keys pressed at once
+      turn it off); --sticky-indicator, Sticky Keys' icon in the notification
+      area (SKF_INDICATOR: Shift, Ctrl, Alt, Start; latched filled, locked
+      underlined; a click opens the keyboard page), started when Sticky Keys
+      is turned on and at sign-in (Run key StickyKeysIndicator).
+    - Ease of Access: "Make text bigger" now makes the system's fonts bigger
+      (title bars, menus, message boxes, status bars, icon labels), from
+      their 100% size kept the first time, besides TextScaleFactor; "Show
+      animations" and "Show transparency" reach the compositor and the
+      taskbar at once (they wrote the setting alone); a Text cursor page
+      (ms-settings:easeofaccess-cursor): thickness (SPI_SETCARETWIDTH, drawn
+      by edit and rich edit controls: wine-sg 9365) and blink rate.
+      SystemSettings --set textsize N / caretwidth N.
+    Gates: test/shellacc-check.sh (mutants NAV_NO_ACC_FOCUS, TILE_NO_ACC,
+    NAV_NOT_TABSTOP, LINK_NO_ACC; HC_IGNORED in Start; high contrast needs
+    wine-sg 10.0-1272's 9361; Settings' own window is reported, not
+    required, there), test/eoa-check.sh (mutant TEXTSCALE_REG_ONLY).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 30 Nov 2026 23:54:43 -0800
+
 sg-shell (0.1.0-355) unstable; urgency=medium
 
   * SG Store: Rust (rustup) and Visual Studio Build Tools 2022 are removed

@@ -97,8 +97,9 @@ static HRESULT WINAPI sg_acc_get_accName(IAccessible *iface, VARIANT v, BSTR *ou
     if (c == -2) return E_INVALIDARG;
     if (c == -1)
     {
-        if (!a->items->window_name) return S_FALSE;
-        *out = SysAllocString(a->items->window_name);
+        /* no fixed name: the window's text (a link, a button we draw) */
+        if (!a->items->window_name && !GetWindowTextW(a->hwnd, buf, ARRAYSIZE(buf))) return S_FALSE;
+        *out = SysAllocString(a->items->window_name ? a->items->window_name : buf);
         return S_OK;
     }
     if (!a->items->name(c, buf, ARRAYSIZE(buf)) || !buf[0]) return S_FALSE;
@@ -160,8 +161,10 @@ static HRESULT WINAPI sg_acc_get_accSelection(IAccessible *iface, VARIANT *out)
 }
 static HRESULT WINAPI sg_acc_get_accDefaultAction(IAccessible *iface, VARIANT v, BSTR *out)
 {
+    struct sg_acc *a = sg_acc_impl(iface);
     *out = NULL;
-    if (sg_acc_child(sg_acc_impl(iface), v) < 0) return S_FALSE;
+    if (sg_acc_child(a, v) == -1 && a->items->window_role == ROLE_SYSTEM_LINK) { *out = SysAllocString(L"Jump"); return S_OK; }
+    if (sg_acc_child(a, v) < 0) return S_FALSE;
     *out = SysAllocString(L"Open");
     return S_OK;
 }

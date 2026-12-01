@@ -157,6 +157,7 @@ static void fly_paint(HWND hwnd)
     BOOL dark = sg_system_dark();
     COLORREF bg = dark ? RGB(0x1F, 0x1F, 0x1F) : RGB(0xF2, 0xF2, 0xF2), text = dark ? RGB(0xFF, 0xFF, 0xFF) : RGB(0, 0, 0),
              subtle = dark ? RGB(0xA8, 0xA8, 0xA8) : RGB(0x5A, 0x5A, 0x5A);
+    BOOL hc = sg_hc_colors(&bg, &text, &subtle, NULL, NULL, NULL);
     HBRUSH b = CreateSolidBrush(bg);
     RECT c, r;
     WCHAR buf[128];
@@ -180,7 +181,7 @@ static void fly_paint(HWND hwnd)
     describe(buf, ARRAYSIZE(buf));
     DrawTextW(dc, buf, -1, &r, DT_SINGLELINE | DT_END_ELLIPSIS);
     SelectObject(dc, g_font);
-    SetTextColor(dc, dark ? sg_accent_shade(RGB(0xB9, 0x8C, 0xF0)) : sg_accent());
+    SetTextColor(dc, hc ? GetSysColor(COLOR_HOTLIGHT) : dark ? sg_accent_shade(RGB(0xB9, 0x8C, 0xF0)) : sg_accent());
     r = link_rect();
     {
         LOGFONTW lf;

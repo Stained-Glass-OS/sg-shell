@@ -32,3 +32,9 @@ Windows Registry Editor Version 5.00
 
 [HKEY_LOCAL_MACHINE\Software\Classes\ms-settings-displays-topology\shell\open\command]
 @="\"Z:\\usr\\libexec\\stained-glass\\shell\\sg-settings64.exe\" \"%1\""
+
+; Sticky Keys' icon in the notification area (SKF_INDICATOR): at sign-in it
+; runs while Sticky Keys is on and exits at once otherwise; turning Sticky
+; Keys on in Settings (or by Shift five times) starts it too.
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Run]
+"StickyKeysIndicator"="\"Z:\\usr\\libexec\\stained-glass\\shell\\sg-settings64.exe\" --sticky-indicator /background"

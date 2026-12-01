@@ -17,6 +17,7 @@
 #include "settings.h"
 #include "../sg-mode.h"
 #include "../sg-smooth.h"
+#include "../sg-acc.h"
 #include <shellapi.h>
 #include <windowsx.h>
 
@@ -32,6 +33,12 @@
 #define CMD_TILE       (CMD_PAGE_FIRST + 1500)   /* + category */
 
 static HWND g_nav, g_nav_search;
+/* The pane: a container (the dialog manager's control parent) holding the
+ * search box and, below it in the Z order, the pane's own drawing (g_nav):
+ * Tab reaches both -- search box, then the list -- as in Windows' Settings.
+ * g_nav as the container itself was a control parent the dialog manager
+ * looked into, never a tab stop: the list could not be reached by keyboard. */
+static HWND g_navpane;
 static COLORREF g_accent;
 static WCHAR g_status[256];
 static enum page_id g_status_page = PG_COUNT;
@@ -54,7 +61,7 @@ static const struct category CATS[] = {
     { L"Time & Language", L"Speech, region, keyboards, date", IC_G_TIME,
       { PG_S_DATETIME, PG_S_REGION, PG_S_LANGUAGE, PG_SPEECH, PG_COUNT } },
     { L"Ease of Access", L"Narrator, magnifier, text size, keyboard", IC_G_EOA,
-      { PG_S_EOA_DISPLAY, PG_S_EOA_MOUSE, PG_S_EOA_MAGNIFIER, PG_S_EOA_CONTRAST, PG_S_EOA_NARRATOR, PG_S_EOA_KEYBOARD, PG_COUNT } },
+      { PG_S_EOA_DISPLAY, PG_S_EOA_MOUSE, PG_S_EOA_TEXTCURSOR, PG_S_EOA_MAGNIFIER, PG_S_EOA_CONTRAST, PG_S_EOA_NARRATOR, PG_S_EOA_KEYBOARD, PG_COUNT } },
     { L"Privacy", L"Microphone, camera, location", IC_G_PRIVACY,
       { PG_S_PRIV_GENERAL, PG_S_PRIV_MIC, PG_S_PRIV_CAMERA, PG_S_PRIV_LOCATION, PG_COUNT } },
     { L"Update & Security", L"Updates, virus protection, recovery", IC_G_UPDATE,
@@ -110,6 +117,7 @@ static const struct { enum page_id page; const WCHAR *words; } KEYWORDS[] = {
     { PG_S_EOA_MAGNIFIER, L"magnifier zoom lens docked full screen invert colours colors" },
     { PG_S_EOA_CONTRAST, L"high contrast theme black white colours colors" },
     { PG_S_EOA_NARRATOR, L"narrator screen reader voice read aloud speech blind" },
+    { PG_S_EOA_TEXTCURSOR, L"text cursor caret thickness width blink rate insertion point" },
     { PG_S_PRIV_GENERAL, L"privacy advertising" },
     { PG_S_PRIV_MIC, L"microphone access voice" },
     { PG_S_PRIV_CAMERA, L"camera webcam access" },
@@ -170,6 +178,7 @@ static const struct { const WCHAR *uri; enum page_id page; } URIS[] = {
     { L"easeofaccess", PG_S_EOA_DISPLAY }, { L"easeofaccess-keyboard", PG_S_EOA_KEYBOARD },
     { L"easeofaccess-mouse", PG_S_EOA_MOUSE }, { L"easeofaccess-magnifier", PG_S_EOA_MAGNIFIER }, { L"easeofaccess-narrator", PG_S_EOA_NARRATOR }, { L"easeofaccess-cursorandpointersize", PG_S_EOA_MOUSE },
     { L"easeofaccess-mousepointer", PG_S_EOA_MOUSE }, { L"easeofaccess-highcontrast", PG_S_EOA_CONTRAST },
+    { L"easeofaccess-cursor", PG_S_EOA_TEXTCURSOR },
     { L"easeofaccess-colorfilter", PG_S_EOA_DISPLAY }, { L"easeofaccess-visualeffects", PG_S_EOA_DISPLAY },
     { L"privacy", PG_S_PRIV_GENERAL }, { L"privacy-general", PG_S_PRIV_GENERAL },
     { L"privacy-microphone", PG_S_PRIV_MIC }, { L"privacy-webcam", PG_S_PRIV_CAMERA },
@@ -210,6 +219,21 @@ static COLORREF accent_text(COLORREF a, BOOL dark)
     if (!dark) return a;
     return RGB((GetRValue(a) * 45 + 255 * 55) / 100, (GetGValue(a) * 45 + 255 * 55) / 100,
                (GetBValue(a) * 45 + 255 * 55) / 100);
+}
+/* the accent and what is drawn in it: in high contrast COLOR_HIGHLIGHT, the
+ * links COLOR_HOTLIGHT and the glyphs the text colour, as Windows' Settings */
+static void settings_colors(BOOL dark)
+{
+    DWORD a = reg_dword(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor", 0xFFC03070);
+    if (sg_high_contrast()) {
+        g_accent = GetSysColor(COLOR_HIGHLIGHT);
+        g_col_link = g_col_link_hot = GetSysColor(COLOR_HOTLIGHT);
+        g_glyph_color = GetSysColor(COLOR_WINDOWTEXT);
+        return;
+    }
+    g_accent = a & 0xFFFFFF;
+    g_glyph_color = g_col_link = accent_text(g_accent, dark);
+    g_col_link_hot = dark ? RGB(0xE0, 0xE0, 0xE0) : RGB(0x33, 0x33, 0x33);
 }
 int st_x(void) { return S(28); }
 int st_w(void)
@@ -409,7 +433,7 @@ static LRESULT CALLBACK toggle_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         sg_round_rect(dc, pill.left, pill.top, pill.right, pill.bottom, h, h);
         SelectObject(dc, GetStockObject(NULL_PEN));
         DeleteObject(b);
-        b = CreateSolidBrush(checked ? RGB(0xFF, 0xFF, 0xFF) : fg);
+        b = CreateSolidBrush(checked ? (g_hc ? GetSysColor(COLOR_HIGHLIGHTTEXT) : RGB(0xFF, 0xFF, 0xFF)) : fg);
         SelectObject(dc, b);
         kx = checked ? pill.right - S(15) : pill.left + S(5);
         sg_ellipse(dc, kx, pill.top + S(5), kx + S(10) + 1, pill.top + S(15) + 1);
@@ -433,6 +457,12 @@ static LRESULT CALLBACK tile_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     int cat = GetDlgCtrlID(hwnd) - CMD_TILE;
     BOOL hot = GetPropW(hwnd, L"hot") != NULL;
     switch (msg) {
+#ifndef SG_MUTANT_TILE_NO_ACC
+    /* screen readers: a button named by the category (the window text), as
+     * Windows' Settings home reads its tiles -- the button proxy by class index */
+    case WM_GETOBJECT: if ((LONG)lp == OBJID_QUERYCLASSNAMEIDX) return 65536 + 2; break;
+    case BM_GETSTATE: return GetFocus() == hwnd ? BST_FOCUS : 0;
+#endif
     case WM_GETDLGCODE:
         if (lp && ((MSG *)lp)->message == WM_KEYDOWN && ((MSG *)lp)->wParam == VK_RETURN) return DLGC_WANTMESSAGE;
         return DLGC_WANTCHARS;
@@ -456,7 +486,8 @@ static LRESULT CALLBACK tile_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         GetClientRect(hwnd, &r);
         b = CreateSolidBrush(COL_BG); FillRect(dc, &r, b); DeleteObject(b);
         if (hot || GetFocus() == hwnd) {
-            b = CreateSolidBrush(hot ? (g_dark ? RGB(0x5A, 0x5A, 0x5A) : RGB(0xCC, 0xCC, 0xCC)) : g_accent);
+            b = CreateSolidBrush(g_hc ? (hot ? GetSysColor(COLOR_HIGHLIGHT) : GetSysColor(COLOR_WINDOWTEXT))
+                                 : hot ? (g_dark ? RGB(0x5A, 0x5A, 0x5A) : RGB(0xCC, 0xCC, 0xCC)) : g_accent);
             FrameRect(dc, &r, b); DeleteObject(b);
         }
         if (cat >= 0 && cat < NCATS) {
@@ -538,7 +569,11 @@ static LRESULT CALLBACK search_edit_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
 
 static HWND make_search(HWND parent, int x, int y, int w, int id)
 {
-    HWND e = CreateWindowExW(0, L"EDIT", g_search_text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL,
+    HWND e;
+    /* its name for screen readers: the hidden label before it (the edit proxy
+     * reads the static before an edit), Windows' "Find a setting" */
+    CreateWindowExW(0, L"STATIC", L"Find a setting", WS_CHILD | SS_NOPREFIX, 0, 0, 0, 0, parent, NULL, g_inst, NULL);
+    e = CreateWindowExW(0, L"EDIT", g_search_text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL,
                              x, y, w, S(32), parent, (HMENU)(INT_PTR)id, g_inst, NULL);
     SendMessageW(e, WM_SETFONT, (WPARAM)g_font_body, TRUE);
     SendMessageW(e, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(S(6), S(28)));
@@ -569,8 +604,18 @@ void set_build_home(void)
     if (cols > 5) cols = 5;
     if (cols < 1) cols = 1;
     x0 = (w - cols * (tw + S(8))) / 2;
-    for (i = 0; i < NCATS; i++)
-        pg_control(L"SgSetTile", CATS[i].name, WS_TABSTOP, x0 + (i % cols) * (tw + S(8)), y + (i / cols) * (th + S(8)), tw, th, CMD_TILE + i);
+    for (i = 0; i < NCATS; i++) {
+        /* the window text is the tile's name for screen readers (the button proxy):
+         * '&' doubled, or it is taken for a mnemonic ("Network  Internet") */
+        WCHAR name[96];
+        int j, k = 0;
+        for (j = 0; CATS[i].name[j] && k < (int)ARRAYSIZE(name) - 2; j++) {
+            if (CATS[i].name[j] == '&') name[k++] = '&';
+            name[k++] = CATS[i].name[j];
+        }
+        name[k] = 0;
+        pg_control(L"SgSetTile", name, WS_TABSTOP, x0 + (i % cols) * (tw + S(8)), y + (i / cols) * (th + S(8)), tw, th, CMD_TILE + i);
+    }
 }
 
 static BOOL matches(enum page_id p, const WCHAR *q)
@@ -691,18 +736,74 @@ static void nav_go(int item)
     else if (c >= 0 && item - 1 < nav_count()) navigate(CATS[c].pages[item - 1]);
 }
 
+/* What a screen reader reads of the pane (sg-acc.h), as Windows' Settings
+ * exposes it: the Back button, then a list -- Home and the category's pages,
+ * the page shown selected. Item 0 is Back, 1 Home, 2.. the pages. */
+static LONG nav_acc_count(void) { return 2 + nav_count(); }
+static BOOL nav_acc_name(LONG i, WCHAR *buf, int cap)
+{
+    int c = category_of(current_page());
+    if (i == 0) lstrcpynW(buf, L"Back", cap);
+    else if (i == 1) lstrcpynW(buf, L"Home", cap);
+    else if (c >= 0 && i - 2 < nav_count()) lstrcpynW(buf, g_pages[CATS[c].pages[i - 2]].title, cap);
+    else return FALSE;
+    return TRUE;
+}
+static LONG nav_acc_role(LONG i) { return i == 0 ? ROLE_SYSTEM_PUSHBUTTON : ROLE_SYSTEM_LISTITEM; }
+static LONG nav_acc_state(LONG i)
+{
+    int c = category_of(current_page());
+    if (i >= 2 && c >= 0 && CATS[c].pages[i - 2] == nav_page(current_page())) return STATE_SYSTEM_SELECTED;
+    return 0;
+}
+static BOOL nav_acc_rect(LONG i, RECT *r)
+{
+    RECT c;
+    GetClientRect(g_nav, &c);
+    if (i == 0) SetRect(r, 0, 0, S(48), S(NAV_BACK_H));
+    else if (i == 1) SetRect(r, 0, S(NAV_HOME_Y), c.right, S(NAV_HOME_Y + NAV_ITEM_H));
+    else SetRect(r, 0, S(NAV_LIST_Y) + (i - 2) * S(NAV_ITEM_H), c.right, S(NAV_LIST_Y) + (i - 1) * S(NAV_ITEM_H));
+    return TRUE;
+}
+static LONG nav_acc_focus(void) { return g_nav_focus + 1; }
+static const struct sg_acc_items nav_acc = { nav_acc_count, nav_acc_name, nav_acc_role, nav_acc_state, nav_acc_rect,
+                                             nav_acc_focus, ROLE_SYSTEM_LIST, L"Navigation" };
+
+static void nav_focus_to(HWND hwnd, int item)
+{
+    g_nav_focus = item;
+    InvalidateRect(hwnd, NULL, FALSE);
+#ifndef SG_MUTANT_NAV_NO_ACC_FOCUS
+    if (GetFocus() == hwnd) sg_acc_focus(hwnd, item + 1);
+#endif
+}
+
 static LRESULT CALLBACK nav_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
+    case WM_GETOBJECT: { LRESULT r; if (sg_acc_getobject(hwnd, wp, lp, &nav_acc, &r)) return r; break; }
     case WM_GETDLGCODE: return DLGC_WANTARROWS | (lp && ((MSG *)lp)->message == WM_KEYDOWN && ((MSG *)lp)->wParam == VK_RETURN ? DLGC_WANTMESSAGE : 0);
-    case WM_SETFOCUS: case WM_KILLFOCUS: InvalidateRect(hwnd, NULL, FALSE); return 0;
+    case WM_SETFOCUS:
+        InvalidateRect(hwnd, NULL, FALSE);
+#ifndef SG_MUTANT_NAV_NO_ACC_FOCUS
+        /* the item the keyboard is on -- after user32's own focus event for the
+         * window, which comes once this returns: posted */
+        PostMessageW(hwnd, WM_APP + 7, 0, 0);
+#endif
+        return 0;
+    case WM_APP + 7: if (GetFocus() == hwnd) sg_acc_focus(hwnd, g_nav_focus + 1); return 0;
+    case WM_KILLFOCUS: InvalidateRect(hwnd, NULL, FALSE); return 0;
     case WM_KEYDOWN: {
         int n = nav_count();
-        if (wp == VK_UP && g_nav_focus > -1) { g_nav_focus--; InvalidateRect(hwnd, NULL, FALSE); }
-        else if (wp == VK_DOWN && g_nav_focus < n) { g_nav_focus++; InvalidateRect(hwnd, NULL, FALSE); }
-        else if (wp == VK_RETURN || wp == VK_SPACE) nav_go(g_nav_focus);
+        if (wp == VK_UP && g_nav_focus > -1) nav_focus_to(hwnd, g_nav_focus - 1);
+        else if (wp == VK_DOWN && g_nav_focus < n) nav_focus_to(hwnd, g_nav_focus + 1);
+        /* after the key's WM_CHAR (posted already, to this window): going Home hides
+         * the pane, and user32's mnemonic search (DIALOG_IsAccelerator) loops for
+         * ever on a message for a window that is hidden */
+        else if (wp == VK_RETURN || wp == VK_SPACE) PostMessageW(hwnd, WM_APP + 8, g_nav_focus, 0);
         return 0;
     }
+    case WM_APP + 8: nav_go((int)wp); return 0;
     case WM_MOUSEMOVE: {
         int h = nav_hit(GET_Y_LPARAM(lp));
         if (h != g_nav_hot) {
@@ -750,7 +851,7 @@ static LRESULT CALLBACK nav_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (g_nav_hot == -1) { b = CreateSolidBrush(COL_NAV_HOT); FillRect(dc, &it, b); DeleteObject(b); }
         {
             COLORREF old = g_glyph_color;
-            g_glyph_color = COL_TEXT;
+            g_glyph_color = g_nav_hot == -1 ? g_pal.on_sel : COL_TEXT;
             draw_icon(dc, IC_G_BACK, S(16), (S(NAV_BACK_H) - S(16)) / 2, S(16));
             g_glyph_color = old;
         }
@@ -763,11 +864,11 @@ static LRESULT CALLBACK nav_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (g_nav_hot == 0) { b = CreateSolidBrush(COL_NAV_HOT); FillRect(dc, &it, b); DeleteObject(b); }
         {
             COLORREF old = g_glyph_color;
-            g_glyph_color = COL_TEXT;
+            g_glyph_color = g_nav_hot == 0 ? g_pal.on_sel : COL_TEXT;
             draw_icon(dc, IC_G_HOME, S(16), it.top + (S(NAV_ITEM_H) - S(16)) / 2, S(16));
             g_glyph_color = old;
         }
-        SelectObject(dc, g_font_body); SetTextColor(dc, COL_TEXT);
+        SelectObject(dc, g_font_body); SetTextColor(dc, g_nav_hot == 0 ? g_pal.on_sel : COL_TEXT);
         it.left = S(48);
         DrawTextW(dc, L"Home", -1, &it, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         if (focus && g_nav_focus == 0 && g_kbd_cues) { it.left = 0; DrawFocusRect(dc, &it); }
@@ -783,11 +884,11 @@ static LRESULT CALLBACK nav_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 if (sel || g_nav_hot == i + 1) {
                     b = CreateSolidBrush(sel ? COL_NAV_SEL : COL_NAV_HOT); FillRect(dc, &it, b); DeleteObject(b);
                 }
-                if (sel) {
+                if (sel && !g_hc) {
                     RECT bar = { 0, it.top + S(8), S(4), it.bottom - S(8) };
                     b = CreateSolidBrush(g_accent); FillRect(dc, &bar, b); DeleteObject(b);
                 }
-                SelectObject(dc, g_font_body); SetTextColor(dc, COL_TEXT);
+                SelectObject(dc, g_font_body); SetTextColor(dc, sel || g_nav_hot == i + 1 ? g_pal.on_sel : COL_TEXT);
                 {
                     RECT t = it;
                     t.left = S(48);
@@ -803,14 +904,31 @@ static LRESULT CALLBACK nav_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+/* the pane's container: the search box's notifications and colours are the list's to answer */
+static LRESULT CALLBACK navpane_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_COMMAND: case WM_CTLCOLOREDIT: return g_nav && g_nav != hwnd ? SendMessageW(g_nav, msg, wp, lp) : 0;
+    case WM_ERASEBKGND: return 1;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
 /* ---- the window ------------------------------------------------------------------------------ */
 static void layout(void)
 {
     RECT r;
     BOOL nav = current_page() != PG_S_HOME;
     GetClientRect(g_main, &r);
-    ShowWindow(g_nav, nav ? SW_SHOWNA : SW_HIDE);
+    /* the keyboard never stays in a hidden pane (Enter on Home): the page's first
+     * control takes it */
+    if (!nav && GetFocus() && (GetFocus() == g_navpane || IsChild(g_navpane, GetFocus()))) {
+        HWND first = GetNextDlgTabItem(g_page, NULL, FALSE);
+        SetFocus(first ? first : g_main);
+    }
+    ShowWindow(g_navpane, nav ? SW_SHOWNA : SW_HIDE);
     if (nav) {
+        MoveWindow(g_navpane, 0, 0, S(NAV_W), r.bottom, TRUE);
         MoveWindow(g_nav, 0, 0, S(NAV_W), r.bottom, TRUE);
         MoveWindow(g_nav_search, S(12), S(NAV_SEARCH_Y), S(NAV_W) - S(24), S(32), TRUE);
         MoveWindow(g_page, S(NAV_W), 0, r.right - S(NAV_W) > 0 ? r.right - S(NAV_W) : 0, r.bottom, TRUE);
@@ -918,16 +1036,15 @@ static LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (refresh_pending()) refresh_page();
         return 0;
 #endif
+    case WM_SYSCOLORCHANGE:
     case WM_SETTINGCHANGE:
-        /* the accent changed (here or elsewhere): the switches and links follow */
-        if (lp && !lstrcmpW((const WCHAR *)lp, L"ImmersiveColorSet")) {
-            DWORD a = reg_dword(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor", 0xFFC03070);
-            BOOL dark = sg_apps_dark();
-            g_accent = a & 0xFFFFFF;
-            g_glyph_color = g_col_link = accent_text(g_accent, dark);
-            g_col_link_hot = dark ? RGB(0xE0, 0xE0, 0xE0) : RGB(0x33, 0x33, 0x33);
+        /* the accent changed (here or elsewhere): the switches and links follow;
+         * high contrast on or off, or its colours changed: everything does */
+        if ((msg == WM_SETTINGCHANGE && lp && !lstrcmpW((const WCHAR *)lp, L"ImmersiveColorSet")) || sg_hc_changed(msg, wp)) {
+            BOOL dark = sg_apps_dark(), hc = sg_high_contrast();
+            settings_colors(dark);
             /* the app mode: the palette, the title bar, the page */
-            if (dark != g_dark) pal_apply(hwnd);
+            if (dark != g_dark || hc != g_hc) pal_apply(hwnd);
             else pal_load();
             InvalidateRect(hwnd, NULL, TRUE);
             /* it comes after the page was shown again (Settings tells everyone
@@ -1015,7 +1132,6 @@ int settings_main(int argc, WCHAR **argv, int show)
 {
     WNDCLASSW wc = { 0 };
     HDC dc;
-    DWORD a;
     enum page_id start = PG_S_HOME;
     BOOL known = TRUE;
     MSG msg;
@@ -1055,10 +1171,7 @@ int settings_main(int argc, WCHAR **argv, int show)
     ReleaseDC(NULL, dc);
     if (g_dpi < 96) g_dpi = 96;
     settings_fonts();
-    a = reg_dword(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor", 0xFFC03070);
-    g_accent = a & 0xFFFFFF;
-    g_glyph_color = g_col_link = accent_text(g_accent, g_dark);
-    g_col_link_hot = g_dark ? RGB(0xE0, 0xE0, 0xE0) : RGB(0x33, 0x33, 0x33);
+    settings_colors(g_dark);
 
     register_page_classes();
     pers_register_classes();
@@ -1069,6 +1182,8 @@ int settings_main(int argc, WCHAR **argv, int show)
     wc.lpfnWndProc = tile_proc; wc.lpszClassName = L"SgSetTile";
     RegisterClassW(&wc);
     wc.lpfnWndProc = nav_proc; wc.lpszClassName = L"SgSetNav"; wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
+    RegisterClassW(&wc);
+    wc.lpfnWndProc = navpane_proc; wc.lpszClassName = L"SgSetNavPane";
     RegisterClassW(&wc);
     wc.lpfnWndProc = main_proc_outer; wc.lpszClassName = L"SgSettingsWindow";
     wc.hIcon = LoadIconW(g_inst, MAKEINTRESOURCEW(1));
@@ -1086,9 +1201,17 @@ int settings_main(int argc, WCHAR **argv, int show)
     }
     if (!g_main) return 1;
     sg_mode_title(g_main, g_dark);
-    g_nav = CreateWindowExW(WS_EX_CONTROLPARENT, L"SgSetNav", L"Navigation", WS_CHILD | WS_TABSTOP | WS_CLIPCHILDREN,
-                            0, 0, 0, 0, g_main, (HMENU)ID_NAV, g_inst, NULL);
+#ifndef SG_MUTANT_NAV_NOT_TABSTOP
+    g_navpane = CreateWindowExW(WS_EX_CONTROLPARENT, L"SgSetNavPane", L"", WS_CHILD | WS_CLIPCHILDREN,
+                                0, 0, 0, 0, g_main, NULL, g_inst, NULL);
+    g_nav_search = make_search(g_navpane, 0, 0, 0, ID_NAVSEARCH);       /* first: above the list, first by Tab */
+    g_nav = CreateWindowExW(0, L"SgSetNav", L"Navigation", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS,
+                            0, 0, 0, 0, g_navpane, (HMENU)ID_NAV, g_inst, NULL);
+#else
+    g_nav = g_navpane = CreateWindowExW(WS_EX_CONTROLPARENT, L"SgSetNav", L"Navigation", WS_CHILD | WS_TABSTOP | WS_CLIPCHILDREN,
+                                        0, 0, 0, 0, g_main, (HMENU)ID_NAV, g_inst, NULL);
     g_nav_search = make_search(g_nav, 0, 0, 0, ID_NAVSEARCH);
+#endif
     g_page = CreateWindowExW(WS_EX_CONTROLPARENT, L"SgCplPage", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_CLIPCHILDREN,
                              0, 0, 0, 0, g_main, NULL, g_inst, NULL);
     navigate(start);

@@ -559,9 +559,14 @@ static void qa_paint(HDC dc, int w, int h, COLORREF bg, COLORREF card, COLORREF 
         b = CreateSolidBrush(on ? accent : i == g_qa_hot ? card_hot : card);
         FillRect(dc, &g_qa[i], b);
         DeleteObject(b);
-        qa_glyph(dc, i, g_qa[i].left + U(10), g_qa[i].top + U(8), U(16), on ? RGB(0xFF, 0xFF, 0xFF) : text,
+        if (sg_high_contrast() && !on) {    /* off tiles: framed, the pointer's in the highlight */
+            HBRUSH fb = CreateSolidBrush(GetSysColor(i == g_qa_hot ? COLOR_HIGHLIGHT : COLOR_WINDOWTEXT));
+            FrameRect(dc, &g_qa[i], fb);
+            DeleteObject(fb);
+        }
+        qa_glyph(dc, i, g_qa[i].left + U(10), g_qa[i].top + U(8), U(16), on ? sg_hc_on_hl(RGB(0xFF, 0xFF, 0xFF)) : text,
                  on ? accent : i == g_qa_hot ? card_hot : card);
-        SetTextColor(dc, on ? RGB(0xFF, 0xFF, 0xFF) : text);
+        SetTextColor(dc, on ? sg_hc_on_hl(RGB(0xFF, 0xFF, 0xFF)) : text);
         SetRect(&t, g_qa[i].left + U(10), g_qa[i].bottom - U(24), g_qa[i].right - U(4), g_qa[i].bottom - U(4));
         DrawTextW(dc, qa_name(i), -1, &t, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
@@ -672,12 +677,15 @@ static void fly_paint(HWND hwnd)
              card_hot = dark ? RGB(0x36, 0x36, 0x36) : RGB(0xF8, 0xF8, 0xF8),
              text = dark ? RGB(0xFF, 0xFF, 0xFF) : RGB(0, 0, 0), subtle = dark ? RGB(0xA8, 0xA8, 0xA8) : RGB(0x5A, 0x5A, 0x5A),
              link = dark ? sg_accent_shade(RGB(0xB9, 0x8C, 0xF0)) : sg_accent();
+    BOOL hc = sg_hc_colors(&bg, &text, &subtle, NULL, NULL, NULL);
     HBITMAP buf, oldbuf;
     HBRUSH b;
     RECT c, r;
     int y, i, w;
     WCHAR t[64];
 
+    /* high contrast: cards on the window colour, framed in its text colour */
+    if (hc) { card = card_hot = bg; link = GetSysColor(COLOR_HOTLIGHT); }
     GetClientRect(hwnd, &c);
     w = c.right;
     dc = CreateCompatibleDC(wdc);
@@ -738,6 +746,11 @@ static void fly_paint(HWND hwnd)
         b = CreateSolidBrush(i == g_hot ? card_hot : card);
         FillRect(dc, &e->rect, b);
         DeleteObject(b);
+        if (hc) {
+            HBRUSH fb = CreateSolidBrush(GetSysColor(i == g_hot ? COLOR_HIGHLIGHT : COLOR_WINDOWTEXT));
+            FrameRect(dc, &e->rect, fb);
+            DeleteObject(fb);
+        }
 
         /* the program, the time */
         SelectObject(dc, g_font_small);

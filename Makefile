@@ -14,7 +14,7 @@ PANELS = sg-taskbar sg-start
 # The Control Panel is several files (src/control/) and needs more of Windows.
 CONTROL_SRC  = $(wildcard src/control/*.c)
 CONTROL_LIBS = -lcomctl32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lmsimg32 -liphlpapi -lws2_32 \
-               -lole32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool -lsapi -lwinmm
+               -lole32 -loleaut32 -luuid -loleacc -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool -lsapi -lwinmm
 # The network programs: sg-netclient.h and a common-controls 6 manifest.
 NET_PANELS = sg-ncpa sg-netflyout
 WINDRES64 ?= x86_64-w64-mingw32-windres
@@ -661,6 +661,8 @@ test-notify: build
 	@sh test/magnify-check.sh
 	@sh test/narrator-check.sh
 	@sh test/contrast-check.sh
+	@sh test/shellacc-check.sh
+	@sh test/eoa-check.sh
 	@sh test/access-check.sh
 	@sh test/osk-check.sh
 	@sh test/osk-layout-check.sh

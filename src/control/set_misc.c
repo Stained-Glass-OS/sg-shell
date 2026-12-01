@@ -21,7 +21,7 @@ static const WCHAR ACCESS[] = L"Software\\Microsoft\\Accessibility";
 static const WCHAR PERSONALIZE[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 enum {
     CMD_TEXTSIZE = CMD_PAGE_FIRST + 1, CMD_ANIM, CMD_TRANSP, CMD_SCROLLBARS, CMD_STICKY, CMD_TOGGLE, CMD_FILTER,
-    CMD_UNDERLINE, CMD_PRTSC, CMD_CURSOR, CMD_TRAILS, CMD_APPLYTEXT,
+    CMD_UNDERLINE, CMD_PRTSC, CMD_CURSOR, CMD_TRAILS, CMD_APPLYTEXT, CMD_CARETWIDTH, CMD_CARETBLINK,
     CMD_MAG_ON, CMD_MAG_ZOOM, CMD_MAG_INC, CMD_MAG_START, CMD_MAG_INVERT, CMD_MAG_VIEW, CMD_MAG_FMOUSE,
     CMD_MAG_FFOCUS, CMD_MAG_FCARET, CMD_OSK,
     CMD_NAR_ON, CMD_NAR_KEY, CMD_NAR_START, CMD_NAR_VOICE, CMD_NAR_SPEED, CMD_NAR_PITCH, CMD_NAR_VOLUME,
@@ -44,6 +44,26 @@ void set_build_eoa_display(void)
     st_toggle(&y, L"Show transparency", reg_dword(HKEY_CURRENT_USER, PERSONALIZE, L"EnableTransparency", 1) != 0, CMD_TRANSP);
     st_toggle(&y, L"Automatically hide scroll bars",
               reg_dword(HKEY_CURRENT_USER, L"Control Panel\\Accessibility", L"DynamicScrollbars", 0) != 0, CMD_SCROLLBARS);
+}
+
+/* ---- Ease of Access > Text cursor: its thickness (SPI_SETCARETWIDTH, which
+ * edit and rich edit controls draw, wine-sg 9365) and its blink rate
+ * (SetCaretBlinkTime, Control Panel\Desktop CursorBlinkRate; the slider's
+ * right end: no blinking) --------------------------------------------------------------------- */
+#define BLINK_STEPS 10
+static int blink_pos(UINT ms) { return ms == INFINITE || ms == (UINT)-1 ? BLINK_STEPS : ms >= 1200 ? 0 : (int)(1200 - ms) / 100; }
+static UINT blink_ms(int pos) { return pos >= BLINK_STEPS ? (UINT)-1 : (UINT)(1200 - pos * 100); }
+
+void set_build_eoa_textcursor(void)
+{
+    DWORD width = 1;
+    int y = st_title(L"Text cursor");
+    SystemParametersInfoW(SPI_GETCARETWIDTH, 0, &width, 0);
+    y = st_head(y, L"Change text cursor thickness");
+    st_slider(&y, L"Text cursor thickness", 1, 20, width ? (int)width : 1, CMD_CARETWIDTH);
+    y = st_para(y - S(6), L"Text boxes use the new thickness the next time you click in them.");
+    y = st_head(y, L"Cursor blink rate");
+    st_slider(&y, L"Slower to faster; at the right end, no blinking", 0, BLINK_STEPS, blink_pos(GetCaretBlinkTime()), CMD_CARETBLINK);
 }
 
 /* ---- Ease of Access > Magnifier (sg-shell's magnify.exe) and the On-Screen Keyboard ----------- */
@@ -405,6 +425,61 @@ void set_build_eoa_mouse(void)
     }
 }
 
+/* "Make text bigger", as Windows 10 does it for Win32 programs: the system's
+ * fonts -- title bars, menus, message boxes, status bars, tooltips, icon
+ * labels (SPI_SETNONCLIENTMETRICS, SPI_SETICONTITLELOGFONT) -- at the factor,
+ * from their size at 100% (kept in HKCU\Software\Stained Glass\TextScale the
+ * first time, so going back to 100% gives them back exactly); UWP programs
+ * read TextScaleFactor itself (windows.ui UISettings). Not the display scale. */
+static void text_scale_apply(DWORD old_pct, DWORD pct)
+{
+    static const WCHAR KEY[] = L"Software\\Stained Glass\\TextScale";
+    static const WCHAR *names[6] = { L"Caption", L"SmCaption", L"Menu", L"Status", L"Message", L"IconTitle" };
+    NONCLIENTMETRICSW ncm;
+    LOGFONTW icon;
+    LOGFONTW *fonts[6];
+    int i;
+#ifdef SG_MUTANT_TEXTSCALE_REG_ONLY
+    return;
+#endif
+    if (old_pct < 100 || old_pct > 225) old_pct = 100;
+    if (pct < 100 || pct > 225 || pct == old_pct) return;
+    ncm.cbSize = sizeof(ncm);
+    if (!SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0) ||
+        !SystemParametersInfoW(SPI_GETICONTITLELOGFONT, sizeof(icon), &icon, 0)) return;
+    fonts[0] = &ncm.lfCaptionFont; fonts[1] = &ncm.lfSmCaptionFont; fonts[2] = &ncm.lfMenuFont;
+    fonts[3] = &ncm.lfStatusFont; fonts[4] = &ncm.lfMessageFont; fonts[5] = &icon;
+    for (i = 0; i < 6; i++) {
+        /* the size at 100%: kept, or worked back from now (first change) */
+        LONG base = (LONG)reg_dword(HKEY_CURRENT_USER, KEY, names[i], 0);
+        if (!base) {
+            base = MulDiv(fonts[i]->lfHeight, 100, (int)old_pct);
+            reg_set_dword(HKEY_CURRENT_USER, KEY, names[i], (DWORD)base);
+        }
+        fonts[i]->lfHeight = MulDiv(base, (int)pct, 100);
+        fonts[i]->lfWidth = 0;
+    }
+    SystemParametersInfoW(SPI_SETICONTITLELOGFONT, sizeof(icon), &icon, SPIF_UPDATEINIFILE);
+    SystemParametersInfoW(SPI_SETNONCLIENTMETRICS, sizeof(ncm), &ncm, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+}
+
+const WCHAR *eoa_set_text_size(DWORD pct)
+{
+    DWORD_PTR r;
+    if (pct < 100 || pct > 225) return L"the text size is 100 to 225 (percent)";
+    text_scale_apply(reg_dword(HKEY_CURRENT_USER, ACCESS, L"TextScaleFactor", 100), pct);
+    if (!reg_set_dword(HKEY_CURRENT_USER, ACCESS, L"TextScaleFactor", pct)) return L"the setting could not be saved";
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"WindowMetrics", SMTO_ABORTIFHUNG, 2000, &r);
+    return NULL;
+}
+
+const WCHAR *eoa_set_caret_width(DWORD px)
+{
+    if (px < 1 || px > 20) return L"the text cursor is 1 to 20 pixels thick";
+    return SystemParametersInfoW(SPI_SETCARETWIDTH, 0, (void *)(DWORD_PTR)px, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)
+               ? NULL : L"the setting could not be saved";
+}
+
 BOOL set_cmd_eoa(int id, int code, HWND ctl)
 {
     const UINT F = SPIF_UPDATEINIFILE | SPIF_SENDCHANGE;
@@ -417,13 +492,34 @@ BOOL set_cmd_eoa(int id, int code, HWND ctl)
     case CMD_APPLYTEXT: {
         HWND s = GetDlgItem(g_page, CMD_TEXTSIZE);
         DWORD_PTR r;
-        if (s) reg_set_dword(HKEY_CURRENT_USER, ACCESS, L"TextScaleFactor", (DWORD)SendMessageW(s, TBM_GETPOS, 0, 0));
+        if (s) {
+            DWORD pct = (DWORD)SendMessageW(s, TBM_GETPOS, 0, 0);
+            text_scale_apply(reg_dword(HKEY_CURRENT_USER, ACCESS, L"TextScaleFactor", 100), pct);
+            reg_set_dword(HKEY_CURRENT_USER, ACCESS, L"TextScaleFactor", pct);
+        }
         SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"WindowMetrics", SMTO_ABORTIFHUNG, 2000, &r);
         st_status(L"Some apps won't show the new text size until you close and open them again.");
         return TRUE;
     }
-    case CMD_ANIM: SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, (void *)(INT_PTR)on, F); return TRUE;
-    case CMD_TRANSP: reg_set_dword(HKEY_CURRENT_USER, PERSONALIZE, L"EnableTransparency", on); return TRUE;
+    /* as Personalization's switches: the compositor's effects and the taskbar
+     * follow at once (it wrote the setting alone: nothing changed until restarted) */
+    case CMD_ANIM: { const WCHAR *e = effects_set(L"animations", on); if (e) st_status(e); return TRUE; }
+    case CMD_TRANSP: { const WCHAR *e = effects_set(L"transparency", on); if (e) st_status(e); return TRUE; }
+    case CMD_CARETWIDTH:
+        if (code == (PG_SCROLL_CODE | TB_ENDTRACK))
+            SystemParametersInfoW(SPI_SETCARETWIDTH, 0, (void *)(INT_PTR)SendMessageW(ctl, TBM_GETPOS, 0, 0), F);
+        return TRUE;
+    case CMD_CARETBLINK:
+        if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) {
+            UINT ms = blink_ms((int)SendMessageW(ctl, TBM_GETPOS, 0, 0));
+            WCHAR v[16];
+            DWORD_PTR r;
+            SetCaretBlinkTime(ms);
+            swprintf(v, ARRAYSIZE(v), L"%d", ms == (UINT)-1 ? -1 : (int)ms);
+            RegSetKeyValueW(HKEY_CURRENT_USER, L"Control Panel\\Desktop", L"CursorBlinkRate", REG_SZ, v, (lstrlenW(v) + 1) * sizeof(WCHAR));
+            SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"WindowMetrics", SMTO_ABORTIFHUNG, 2000, &r);
+        }
+        return TRUE;
     case CMD_SCROLLBARS: reg_set_dword(HKEY_CURRENT_USER, L"Control Panel\\Accessibility", L"DynamicScrollbars", on); return TRUE;
     case CMD_STICKY: {
         STICKYKEYS sk = { sizeof(sk) };

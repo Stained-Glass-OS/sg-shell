@@ -18,10 +18,48 @@
 
 #define SG_PERSONALIZE_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
 
+/* High contrast (SPI_GETHIGHCONTRAST's HCF_HIGHCONTRASTON, Settings > Ease of
+ * Access > High contrast): as Windows' shell does, our own drawing then uses
+ * the system colours alone -- COLOR_WINDOW / WINDOWTEXT for surfaces and
+ * text, HIGHLIGHT / HIGHLIGHTTEXT for selection and hover, HOTLIGHT for links,
+ * GRAYTEXT for what is disabled, BTNFACE / BTNTEXT for buttons -- and the
+ * accent is COLOR_HIGHLIGHT. A change arrives as WM_SETTINGCHANGE
+ * SPI_SETHIGHCONTRAST and WM_SYSCOLORCHANGE (sg_mode_changed covers both). */
+static inline BOOL sg_high_contrast(void)
+{
+    HIGHCONTRASTW hc;
+#ifdef SG_MUTANT_HC_IGNORED
+    return FALSE;
+#endif
+    hc.cbSize = sizeof(hc);
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
+}
+/* A surface's own colours replaced by the system's in high contrast (any
+ * argument may be NULL): the window colour behind, its text for text, lines
+ * and secondary text, the highlight for the accent and the pointer's item.
+ * TRUE when it did. Text on a hover or accent fill then is sg_hc_on_hl(). */
+static inline BOOL sg_hc_colors(COLORREF *bg, COLORREF *text, COLORREF *subtle, COLORREF *line, COLORREF *hover, COLORREF *accent)
+{
+    if (!sg_high_contrast()) return FALSE;
+    if (bg) *bg = GetSysColor(COLOR_WINDOW);
+    if (text) *text = GetSysColor(COLOR_WINDOWTEXT);
+    if (subtle) *subtle = GetSysColor(COLOR_WINDOWTEXT);
+    if (line) *line = GetSysColor(COLOR_WINDOWTEXT);
+    if (hover) *hover = GetSysColor(COLOR_HIGHLIGHT);
+    if (accent) *accent = GetSysColor(COLOR_HIGHLIGHT);
+    return TRUE;
+}
+/* the text colour over a highlight (hover, accent) fill: c, or HIGHLIGHTTEXT in high contrast */
+static inline COLORREF sg_hc_on_hl(COLORREF c) { return sg_high_contrast() ? GetSysColor(COLOR_HIGHLIGHTTEXT) : c; }
+/* a colour's brightness, 0-255 (Rec. 601) */
+static inline int sg_luma(COLORREF c) { return (GetRValue(c) * 299 + GetGValue(c) * 587 + GetBValue(c) * 114) / 1000; }
+
 /* TRUE when the shell (system) or programs (apps) are in dark mode */
 static inline BOOL sg_mode_dark(BOOL system)
 {
     DWORD v = system ? 0 : 1, size = sizeof(v);
+    /* high contrast: dark when its window colour is (High Contrast Black, #1, #2) */
+    if (sg_high_contrast()) return sg_luma(GetSysColor(COLOR_WINDOW)) < 128;
     if (RegGetValueW(HKEY_CURRENT_USER, SG_PERSONALIZE_KEY, system ? L"SystemUsesLightTheme" : L"AppsUseLightTheme",
                      RRF_RT_REG_DWORD, NULL, &v, &size))
         v = system ? 0 : 1;
@@ -33,7 +71,13 @@ static inline BOOL sg_mode_dark(BOOL system)
 /* a WM_SETTINGCHANGE that means the modes (or the accent) may have changed */
 static inline BOOL sg_mode_changed(UINT msg, LPARAM lp)
 {
-    return msg == WM_SETTINGCHANGE && lp && !lstrcmpW((const WCHAR *)lp, L"ImmersiveColorSet");
+    return (msg == WM_SETTINGCHANGE && lp && !lstrcmpW((const WCHAR *)lp, L"ImmersiveColorSet")) ||
+           msg == WM_SYSCOLORCHANGE;
+}
+/* WM_SETTINGCHANGE for high contrast turned on or off (wParam SPI_SETHIGHCONTRAST) */
+static inline BOOL sg_hc_changed(UINT msg, WPARAM wp)
+{
+    return (msg == WM_SETTINGCHANGE && wp == SPI_SETHIGHCONTRAST) || msg == WM_SYSCOLORCHANGE;
 }
 
 /* the title bar to match (DWMWA_USE_IMMERSIVE_DARK_MODE), as Windows' own
@@ -67,6 +111,7 @@ static inline COLORREF sg_accent(void)
     static BOOL have, watching;
     DWORD now = GetTickCount(), v, size = sizeof(v);
     BOOL read = !have;
+    if (sg_high_contrast()) return GetSysColor(COLOR_HIGHLIGHT);
 #ifndef SG_MUTANT_ACCENT_THROTTLED
     if (!watching && !have) {
         /* created if no accent was ever chosen: a key that is not there cannot be watched */

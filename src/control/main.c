@@ -6,6 +6,7 @@
  */
 #include "control.h"
 #include "classic.h"
+#include "../sg-acc.h"
 #include "settings.h"
 #include "../sg-mode.h"
 #include "../sg-smooth.h"
@@ -43,6 +44,7 @@ static const struct cpl_palette light_palette = {
     .card = RGB(0xF7, 0xF7, 0xF7),
     .field = RGB(0xFF, 0xFF, 0xFF), .strong = RGB(0x00, 0x00, 0x00), .soft = RGB(0x33, 0x33, 0x33),
     .disabled = RGB(0xA0, 0xA0, 0xA0), .hot = RGB(0xE5, 0xF1, 0xFB), .line = RGB(0xD9, 0xD9, 0xD9),
+    .on_sel = RGB(0x1A, 0x1A, 0x1A),
 };
 static const struct cpl_palette dark_palette = {
     .bg = RGB(0x20, 0x20, 0x20), .pane = RGB(0x2B, 0x2B, 0x2B), .pane_edge = RGB(0x3A, 0x3A, 0x3A),
@@ -54,14 +56,31 @@ static const struct cpl_palette dark_palette = {
     .card = RGB(0x2B, 0x2B, 0x2B),
     .field = RGB(0x2D, 0x2D, 0x2D), .strong = RGB(0xFF, 0xFF, 0xFF), .soft = RGB(0xD0, 0xD0, 0xD0),
     .disabled = RGB(0x6E, 0x6E, 0x6E), .hot = RGB(0x2D, 0x2D, 0x2D), .line = RGB(0x3A, 0x3A, 0x3A),
+    .on_sel = RGB(0xFF, 0xFF, 0xFF),
 };
 struct cpl_palette g_pal;
-BOOL g_dark;
+BOOL g_dark, g_hc;
+
+/* high contrast: Windows' Settings and Control Panel in the system colours alone */
+static void hc_palette(struct cpl_palette *p)
+{
+    COLORREF win = GetSysColor(COLOR_WINDOW), text = GetSysColor(COLOR_WINDOWTEXT);
+    COLORREF hl = GetSysColor(COLOR_HIGHLIGHT), link = GetSysColor(COLOR_HOTLIGHT);
+    p->bg = p->pane = p->navbar = p->nav = p->card = p->field = win;
+    p->pane_edge = p->rule = p->line = text;
+    p->text = p->subtle = p->title = p->strong = p->soft = p->ok = p->warn = text;
+    p->link = p->link_hot = p->catlink = link;
+    p->nav_hot = p->nav_sel = p->hot = hl;
+    p->on_sel = GetSysColor(COLOR_HIGHLIGHTTEXT);
+    p->disabled = GetSysColor(COLOR_GRAYTEXT);
+}
 
 void pal_load(void)
 {
     g_dark = sg_apps_dark();
+    g_hc = sg_high_contrast();
     g_pal = g_dark ? dark_palette : light_palette;
+    if (g_hc) { hc_palette(&g_pal); return; }
     /* the parts drawn in the default accent's shades take the accent's */
     g_pal.nav_sel = sg_accent_shade(g_pal.nav_sel);
     g_pal.title = sg_accent_shade(g_pal.title);
@@ -285,10 +304,24 @@ static SIZE link_size(HWND hwnd, const WCHAR *s, int flags)
     return sz;
 }
 
+/* a link for screen readers (sg-acc.h): a link named by its text, as Windows'
+ * SysLink and Settings' hyperlinks read -- the default proxy said "client" */
+static LONG link_acc_none(void) { return 0; }
+static LONG link_acc_nofocus(void) { return -1; }
+static BOOL link_acc_name(LONG i, WCHAR *b, int c) { (void)i; (void)b; (void)c; return FALSE; }
+static LONG link_acc_role(LONG i) { (void)i; return ROLE_SYSTEM_LINK; }
+static LONG link_acc_state(LONG i) { (void)i; return 0; }
+static BOOL link_acc_rect(LONG i, RECT *r) { (void)i; (void)r; return FALSE; }
+static const struct sg_acc_items link_acc = { link_acc_none, link_acc_name, link_acc_role, link_acc_state, link_acc_rect,
+                                              link_acc_nofocus, ROLE_SYSTEM_LINK, NULL };
+
 static LRESULT CALLBACK link_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     struct link *l = (struct link *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     switch (msg) {
+#ifndef SG_MUTANT_LINK_NO_ACC
+    case WM_GETOBJECT: { LRESULT r; if (sg_acc_getobject(hwnd, wp, lp, &link_acc, &r)) return r; break; }
+#endif
     case WM_NCCREATE: {
         CREATESTRUCTW *cs = (CREATESTRUCTW *)lp;
         l = calloc(1, sizeof(*l));
@@ -422,6 +455,12 @@ static BOOL CALLBACK dump_child(HWND c, LPARAM lp)
     if (GetParent(c) != g_page) return TRUE;
     GetClassNameW(c, cls, ARRAYSIZE(cls));
     GetWindowTextW(c, text, ARRAYSIZE(text));
+    if (!lstrcmpiW(cls, L"SgSetTile")) {
+        /* Home's tiles: '&' is doubled for screen readers (settings.c); the name as shown */
+        WCHAR *r = text, *w = text;
+        for (; *r; r++) { *w++ = *r; if (r[0] == '&' && r[1] == '&') r++; }
+        *w = 0;
+    }
     if (!lstrcmpiW(cls, L"ComboBox")) {
         LRESULT sel = SendMessageW(c, CB_GETCURSEL, 0, 0);
         check = SendMessageW(c, CB_GETCOUNT, 0, 0);     /* a list's state: how many it offers */
@@ -839,6 +878,7 @@ static void fonts_at_dpi(void);
 static LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (sg_mode_changed(msg, lp) && sg_apps_dark() != g_dark) pal_apply(hwnd);
+    else if (sg_hc_changed(msg, wp) && sg_high_contrast() != g_hc) pal_apply(hwnd);
     switch (msg) {
     case WM_SIZE:
         if (g_page) {
@@ -1196,6 +1236,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
         if (!wcscmp(argv[1], L"--dump")) return dump(argc > 2 ? argv[2] : NULL);
         /* the compositor's shortcut keys (Shift five times...) and Toggle Keys' tones, as Windows' sethc.exe */
         if (!wcscmp(argv[1], L"--sethc") && argc > 2) return access_sethc(argv[2]);
+        /* Sticky Keys' indicator in the notification area (SKF_INDICATOR) */
+        if (!wcscmp(argv[1], L"--sticky-indicator")) return access_sticky_indicator(argc > 2 && !wcscmp(argv[2], L"/background"));
         if (!wcscmp(argv[1], L"--set")) {
             int rc = personalize_set(argc - 2, argv + 2);
             pers_announce_wait();

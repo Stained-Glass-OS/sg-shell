@@ -63,14 +63,27 @@ static const struct fly_palette fly_light = {
     RGB(0xC4, 0x2B, 0x1C), RGB(0xCC, 0xCC, 0xCC), RGB(0xB0, 0xB0, 0xB0), RGB(0xFF, 0xFF, 0xFF), 0x000000,
 };
 static const struct fly_palette *g_pal = &fly_dark;
-static void load_mode(void) { g_pal = sg_system_dark() ? &fly_dark : &fly_light; }
+/* high contrast: the system colours (sg-mode.h) */
+static struct fly_palette fly_hc;
+static void load_mode(void)
+{
+    g_pal = sg_system_dark() ? &fly_dark : &fly_light;
+    if (sg_hc_colors(&fly_hc.bg, &fly_hc.text, &fly_hc.subtle, &fly_hc.line, NULL, NULL)) {
+        fly_hc.hover = fly_hc.open = fly_hc.button = fly_hc.button_hot = fly_hc.field = fly_hc.bg;
+        fly_hc.link = GetSysColor(COLOR_HOTLIGHT);
+        fly_hc.error = fly_hc.text;
+        fly_hc.off = GetSysColor(COLOR_GRAYTEXT);
+        fly_hc.glyph = sg_luma(fly_hc.bg) < 128 ? 0xFFFFFF : 0x000000;
+        g_pal = &fly_hc;
+    }
+}
 #define COL_BG      (g_pal->bg)
 #define COL_HOVER   (g_pal->hover)
 #define COL_OPEN    (g_pal->open)
 #define COL_TEXT    (g_pal->text)
 #define COL_SUBTLE  (g_pal->subtle)
 #define COL_ACCENT  (sg_accent())
-#define COL_LINK    (sg_accent_shade(g_pal->link))
+#define COL_LINK    (g_pal == &fly_hc ? g_pal->link : sg_accent_shade(g_pal->link))
 #define COL_BUTTON  (g_pal->button)
 #define COL_ERROR   (g_pal->error)
 #define COL_LINE    (g_pal->line)

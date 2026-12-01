@@ -66,6 +66,7 @@
     [PG_S_EOA_MAGNIFIER] = { L"Magnifier",                   PG_S_HOME, set_build_eoa_magnifier, set_cmd_eoa }, \
     [PG_S_EOA_NARRATOR] = { L"Narrator",                     PG_S_HOME, set_build_eoa_narrator, set_cmd_eoa }, \
     [PG_S_EOA_CONTRAST] = { L"High contrast",                PG_S_HOME, set_build_eoa_contrast, set_cmd_eoa }, \
+    [PG_S_EOA_TEXTCURSOR] = { L"Text cursor",                PG_S_HOME, set_build_eoa_textcursor, set_cmd_eoa }, \
     [PG_S_PRIV_GENERAL] = { L"General",                      PG_S_HOME, set_build_priv_general, set_cmd_privacy }, \
     [PG_S_PRIV_MIC]     = { L"Microphone",                   PG_S_HOME, set_build_priv_mic,  set_cmd_privacy }, \
     [PG_S_PRIV_CAMERA]  = { L"Camera",                       PG_S_HOME, set_build_priv_camera, set_cmd_privacy }, \
@@ -140,7 +141,7 @@ void set_build_datetime(void);  BOOL set_cmd_datetime(int, int, HWND); void set_
 void set_build_region(void);    BOOL set_cmd_region(int, int, HWND);
 void set_build_regionfmt(void); BOOL set_cmd_regionfmt(int, int, HWND);
 void set_build_language(void);  BOOL set_cmd_language(int, int, HWND);
-void set_build_eoa_display(void); void set_build_eoa_keyboard(void); void set_build_eoa_mouse(void); void set_build_eoa_magnifier(void); void set_build_eoa_narrator(void); void set_build_eoa_contrast(void); BOOL set_cmd_eoa(int, int, HWND);
+void set_build_eoa_display(void); void set_build_eoa_keyboard(void); void set_build_eoa_mouse(void); void set_build_eoa_magnifier(void); void set_build_eoa_narrator(void); void set_build_eoa_contrast(void); void set_build_eoa_textcursor(void); BOOL set_cmd_eoa(int, int, HWND);
 void set_build_priv_general(void); void set_build_priv_mic(void); void set_build_priv_camera(void);
 void set_build_priv_location(void); BOOL set_cmd_privacy(int, int, HWND);
 void set_build_update(void);    BOOL set_cmd_update(int, int, HWND);    void set_timer_update(void);

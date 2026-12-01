@@ -288,6 +288,13 @@ static void palette(struct palette *p, BOOL dark)
     p->text = dark ? RGB(0xFF, 0xFF, 0xFF) : RGB(0, 0, 0);
     p->subtle = dark ? RGB(0x80, 0x80, 0x80) : RGB(0x7A, 0x7A, 0x7A);
     p->reveal = dark ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x00, 0x00, 0x00);
+    /* high contrast: the system colours; the pointer's day framed (the reveal
+     * border) in the highlight colour, its text staying on the window colour */
+    if (sg_hc_colors(&p->bg, &p->text, &p->subtle, &p->line, NULL, NULL)) {
+        p->border = p->line;
+        p->hot = p->press = p->bg;
+        p->reveal = GetSysColor(COLOR_HIGHLIGHT);
+    }
 }
 
 /* ---- painting -------------------------------------------------------------------------------- */
@@ -512,6 +519,7 @@ static void fly_paint(HWND hwnd)
     int i, first = first_weekday(), prog = anim_progress();
 
     palette(&p, dark);
+    if (sg_high_contrast()) linkc = GetSysColor(COLOR_HOTLIGHT);
     GetClientRect(hwnd, &c);
     /* drawn off screen, then copied: the clock ticks once a second, without a flicker */
     dc = CreateCompatibleDC(wdc);

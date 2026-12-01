@@ -147,6 +147,19 @@ static const struct start_palette glass_palette = {
     RGB(0x24, 0x2F, 0x3C), RGB(0x3A, 0x4E, 0x66), RGB(0x44, 0x54, 0x6A), RGB(0x8A, 0x9A, 0xB0), RGB(0x2A, 0x38, 0x48),
 };
 static const struct start_palette *g_pal = &dark_palette;
+/* high contrast (sg_high_contrast): the system colours alone, as Windows'
+ * Start in a high contrast theme -- the window colour behind, its text,
+ * hover and selection in the highlight colour (sg-mode.h) */
+static struct start_palette hc_palette;
+static BOOL g_hc;
+static void load_hc_palette(void)
+{
+    COLORREF win = GetSysColor(COLOR_WINDOW), text = GetSysColor(COLOR_WINDOWTEXT), hl = GetSysColor(COLOR_HIGHLIGHT);
+    hc_palette.panel = hc_palette.rail = hc_palette.rail_open = hc_palette.field = hc_palette.menu = hc_palette.best = win;
+    hc_palette.text = hc_palette.subtle = hc_palette.scroll = hc_palette.line = hc_palette.edge = text;
+    hc_palette.dim = GetSysColor(COLOR_GRAYTEXT);
+    hc_palette.hover = hc_palette.press = hc_palette.menu_sel = hl;
+}
 /* Glass's programs column is white whatever the mode: its list (All Programs,
  * a search) is drawn in dark text there -- in the glass palette's white the
  * names did not show, only their icons (a user's report, 2026-11-11) */
@@ -167,7 +180,7 @@ static int g_look_frame;   /* the look's frame, px at 96 DPI (0: the flat look's
 #define COL_ACCENT   (sg_accent())
 #define COL_ACCENT_HI (sg_accent_light(10))
 #define COL_ACCENT_BR (sg_accent_light(12))
-#define COL_ON_ACCENT RGB(0xFF, 0xFF, 0xFF)   /* text and glyphs on the accent, either mode */
+#define COL_ON_ACCENT (g_hc ? GetSysColor(COLOR_HIGHLIGHTTEXT) : RGB(0xFF, 0xFF, 0xFF))   /* text and glyphs on the accent, either mode */
 #define COL_FIELD    (g_pal->field)
 #define COL_DIM      (g_pal->dim)
 #define COL_SCROLL   (g_pal->scroll)
@@ -1141,7 +1154,7 @@ static void dump(void)
         dprint(f, L"visible=%d\n", IsWindowVisible(g_panel));
         dprint(f, L"rect=%ld,%ld,%ld,%ld\n", wr.left, wr.top, wr.right, wr.bottom);
     }
-    dprint(f, L"mode=%ls\n", g_pal == &dark_palette ? L"dark" : L"light");
+    dprint(f, L"mode=%ls\n", g_pal == &hc_palette ? L"contrast" : g_pal == &dark_palette ? L"dark" : L"light");
     dprint(f, L"look=%ls\n", g_pal == &horizon_palette ? L"horizon" : g_pal == &glass_palette ? L"glass" : L"flat");
     dprint(f, L"list=%d tile_cols=%d fullscreen=%d\n", g_show_list, g_tile_cols, g_fullscreen);
     dprint(f, L"centered=%d\n", g_centered);
@@ -1336,7 +1349,24 @@ static void menu_add(HMENU m, UINT id, const WCHAR *label)
 {
     if (g_nmlabels >= MENU_MAX) return;
     g_mlabels[g_nmlabels] = label;   /* NULL: a separator */
+#ifndef SG_MUTANT_MENU_NO_TEXT
+    {
+        /* drawn by us, but with its text too: screen readers read a menu item's
+         * string (oleacc's menu proxy), which an owner-drawn item otherwise lacks */
+        MENUITEMINFOW mi;
+        memset(&mi, 0, sizeof(mi));
+        mi.cbSize = sizeof(mi);
+        mi.fMask = MIIM_FTYPE | MIIM_ID | MIIM_DATA | MIIM_STATE | (label ? MIIM_STRING : 0);
+        mi.fType = MFT_OWNERDRAW | (label ? 0 : MFT_SEPARATOR);
+        mi.fState = label ? 0 : MFS_DISABLED;
+        mi.wID = id;
+        mi.dwItemData = g_nmlabels + 1;
+        mi.dwTypeData = (WCHAR *)label;
+        InsertMenuItemW(m, GetMenuItemCount(m), TRUE, &mi);
+    }
+#else
     AppendMenuW(m, MF_OWNERDRAW | (label ? 0 : MF_DISABLED), id, (LPCWSTR)(ULONG_PTR)(g_nmlabels + 1));
+#endif
     g_nmlabels++;
 }
 
@@ -1373,7 +1403,8 @@ static void menu_draw(DRAWITEMSTRUCT *dis)
     r.left += S(16);
     SetBkMode(dis->hDC, TRANSPARENT);
     SelectObject(dis->hDC, g_font);
-    SetTextColor(dis->hDC, (dis->itemState & ODS_GRAYED) ? COL_DIM : COL_TEXT);
+    SetTextColor(dis->hDC, (dis->itemState & ODS_GRAYED) ? COL_DIM :
+                 g_hc && (dis->itemState & ODS_SELECTED) ? GetSysColor(COLOR_HIGHLIGHTTEXT) : COL_TEXT);
     DrawTextW(dis->hDC, label, -1, &r, DT_SINGLELINE | DT_VCENTER | DT_LEFT |
               ((dis->itemState & ODS_NOACCEL) ? DT_HIDEPREFIX : 0));
 }
@@ -1892,6 +1923,14 @@ static void fill(HDC dc, const RECT *r, COLORREF c)
     FillRect(dc, r, b);
     DeleteObject(b);
 }
+static void frame(HDC dc, const RECT *r, COLORREF c, int w);
+/* the pointer's item: shaded -- in high contrast framed in COLOR_HIGHLIGHT, the
+ * text staying WINDOWTEXT on WINDOW */
+static void hot_fill(HDC dc, const RECT *r)
+{
+    if (g_hc) frame(dc, r, COL_HOVER, S(2));
+    else fill(dc, r, COL_HOVER);
+}
 
 static void frame(HDC dc, const RECT *r, COLORREF c, int w)
 {
@@ -2047,7 +2086,7 @@ static void draw_rail(HDC dc)
     {
         RECT r = rail_rect(i), label = r;
         int cx = r.left + S(RAIL_W) / 2, cy = (r.top + r.bottom) / 2;
-        if (i == g_hot_rail) fill(dc, &r, COL_HOVER);
+        if (i == g_hot_rail) hot_fill(dc, &r);
         if (i == RAIL_USER) draw_avatar(dc, cx, cy);
         else draw_glyph(dc, i, cx, cy, COL_TEXT);
         if (g_rail_open)
@@ -2105,7 +2144,7 @@ static void draw_list(HDC dc)
                  rw->label[1] ? COL_TEXT : COL_SUBTLE, DT_LEFT | DT_VCENTER);
             continue;
         }
-        if (i == g_hot_row) fill(dc, &r, COL_HOVER);
+        if (i == g_hot_row) hot_fill(dc, &r);
         if (i == g_sel_row) frame(dc, &r, COL_SUBTLE, S(1) + (g_dpi >= 144));
         if (rw->type == R_BEST && i != g_hot_row) fill(dc, &r, g_pal->best);
         if (e && (e->kind == K_SETTING || !e->icon))
@@ -2288,7 +2327,7 @@ static void draw_centered(HDC dc)
     {
         RECT head = { S(40), S(C_HEAD_Y), S(300), S(C_HEAD_Y) + S(28) }, more = c_more_rect();
         text(dc, L"Pinned", head, g_font_bold, COL_TEXT, DT_LEFT | DT_VCENTER);
-        if (g_hot_c == C_MORE) fill(dc, &more, COL_HOVER);
+        if (g_hot_c == C_MORE) hot_fill(dc, &more);
         text(dc, L"All apps  \x203A", more, g_font, COL_TEXT, DT_CENTER | DT_VCENTER);
         for (i = 0; i < min(g_npins, C_COLS * C_ROWS); i++)
         {
@@ -2296,7 +2335,7 @@ static void draw_centered(HDC dc)
             RECT c = c_pin_rect(i), label;
             if (a < 0) continue;
             InflateRect(&c, -S(4), -S(2));
-            if (g_hot_c == C_PIN + i) fill(dc, &c, COL_HOVER);
+            if (g_hot_c == C_PIN + i) hot_fill(dc, &c);
             if (g_sel_tile == i) frame(dc, &c, COL_SUBTLE, S(1));
             draw_entry_icon(dc, &g_apps[a], (c.left + c.right - S(32)) / 2, c.top + S(10), S(32));
             label = c; label.top += S(48); label.left += S(4); label.right -= S(4);
@@ -2314,7 +2353,7 @@ static void draw_centered(HDC dc)
             const struct entry *e = &g_apps[g_rec[i]];
             RECT c = c_rec_rect(i), name, sub;
             InflateRect(&c, -S(4), -S(2));
-            if (g_hot_c == C_REC + i) fill(dc, &c, COL_HOVER);
+            if (g_hot_c == C_REC + i) hot_fill(dc, &c);
             draw_entry_icon(dc, e, c.left + S(10), (c.top + c.bottom - S(32)) / 2, S(32));
             name = c; name.left += S(54); name.right -= S(6); name.bottom = (c.top + c.bottom) / 2 + S(2);
             sub = name; sub.top = name.bottom; sub.bottom = c.bottom;
@@ -2331,12 +2370,12 @@ static void draw_centered(HDC dc)
     /* the user, and power, along the bottom */
     fill(dc, &bar, COL_RAIL);
     r = c_user_rect();
-    if (g_hot_c == C_USER) fill(dc, &r, COL_HOVER);
+    if (g_hot_c == C_USER) hot_fill(dc, &r);
     draw_avatar(dc, r.left + S(24), (r.top + r.bottom) / 2);
     t = r; t.left += S(48);
     text(dc, user_name(), t, g_font, COL_TEXT, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS | DT_SINGLELINE);
     r = c_power_rect();
-    if (g_hot_c == C_POWER) fill(dc, &r, COL_HOVER);
+    if (g_hot_c == C_POWER) hot_fill(dc, &r);
     draw_glyph(dc, RAIL_POWER, (r.left + r.right) / 2, (r.top + r.bottom) / 2, COL_TEXT);
 }
 
@@ -3570,6 +3609,7 @@ static void show_panel(BOOL show)
         case 3: g_pal = &glass_palette; g_look_frame = 2; break;
         default: g_look_frame = 0; break;
         }
+        if ((g_hc = sg_high_contrast())) { load_hc_palette(); g_pal = &hc_palette; }
         build_list();
         load_pins();
         g_search[0] = 0;

@@ -1344,6 +1344,20 @@ question, Black's colours, classic drawing, Linux told, off restores, the
 shortcut off, a program's SPI followed, White. Mutant
 `-DSG_MUTANT_HC_KEEP_STYLE` (`SG_SETTINGS_EXE=`).
 
+**Our own drawing in high contrast** (access2): `src/sg-mode.h`'s
+`sg_high_contrast()` (SPI_GETHIGHCONTRAST), `sg_hc_colors()` (window colour,
+its text, highlight for accent and hover), `sg_hc_on_hl()` (text on a
+highlight fill); `sg_accent()` is COLOR_HIGHLIGHT and `sg_mode_dark()` follows
+the window colour while it is on; `sg_mode_changed()` includes
+WM_SYSCOLORCHANGE. Settings/Control Panel (`hc_palette`, `on_sel`), Start
+(`hc_palette`, hover framed by `hot_fill`), the notification centre and the
+volume/network/battery/calendar flyouts use them. A running surface sees the
+change only with wine-sg 9361 (Wine cached SPI values per process). Gate
+`test/shellacc-check.sh` (also Settings' navigation pane, tiles, links and
+search box for screen readers; display :178; probe `test/sg-shellacc-probe.c`).
+Rule: text drawn over a hover/selection fill in HC must use HIGHLIGHTTEXT, or
+frame the item instead of filling it.
+
 ## Sticky, Filter, Toggle and Mouse Keys (access.c)
 
 They act in the compositor (sg-compositor's accessx.c: it sees every key

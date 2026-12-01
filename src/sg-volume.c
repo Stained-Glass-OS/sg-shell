@@ -373,6 +373,7 @@ static void fly_paint(HWND hwnd)
              hover = dark ? RGB(0x33, 0x33, 0x33) : RGB(0xE0, 0xE0, 0xE0),
              rail = dark ? RGB(0x5A, 0x5A, 0x5A) : RGB(0xB0, 0xB0, 0xB0),
              accent = dark ? sg_accent_light(40) : sg_accent();
+    BOOL hc = sg_hc_colors(&bg, &text, &subtle, &rail, &hover, &accent);
     HBITMAP bmp;
     HBRUSH b;
     RECT c, r, t;
@@ -390,7 +391,7 @@ static void fly_paint(HWND hwnd)
     r = dev_rect();
     if (g_dev_hot && g_nsinks > 1) { b = CreateSolidBrush(hover); FillRect(mem, &r, b); DeleteObject(b); }
     SelectObject(mem, g_font);
-    SetTextColor(mem, text);
+    SetTextColor(mem, g_dev_hot && g_nsinks > 1 ? sg_hc_on_hl(text) : text);
     if (g_cur >= 0) _snwprintf(buf, ARRAYSIZE(buf), L"%ls%ls", g_sinks[g_cur].desc, g_nsinks > 1 ? L"  \x2228" : L"");
     else describe(buf, ARRAYSIZE(buf));
     buf[ARRAYSIZE(buf) - 1] = 0;
@@ -400,7 +401,7 @@ static void fly_paint(HWND hwnd)
     /* the mute button: the speaker as it is */
     r = mute_rect();
     if (g_mute_hot) { b = CreateSolidBrush(hover); FillRect(mem, &r, b); DeleteObject(b); }
-    icon = make_icon(S(24), text);
+    icon = make_icon(S(24), g_mute_hot && hc ? GetSysColor(COLOR_HIGHLIGHTTEXT) : text);
     DrawIconEx(mem, r.left + S(8), r.top + S(8), icon, S(24), S(24), 0, NULL, DI_NORMAL);
     DestroyIcon(icon);
 
@@ -883,6 +884,8 @@ static void mix_paint(HWND hwnd)
              line = dark ? RGB(0x40, 0x40, 0x40) : RGB(0xDD, 0xDD, 0xDD),
              accent = dark ? sg_accent_light(40) : sg_accent();
     WCHAR buf[160];
+    sg_hc_colors(&bg, &text, &subtle, &line, NULL, &accent);
+    if (sg_high_contrast()) rail = text;
     int col, d = mix_default(&g_mix);
 
     GetClientRect(hwnd, &c);

@@ -668,7 +668,8 @@ int personalize_set(int argc, WCHAR **argv)
     const WCHAR *why = L"usage: --set wallpaper PATH [fill|fit|stretch|tile|center|span] | background RRGGBB | "
                        L"accent RRGGBB | mode apps|system light|dark | style classic|rounded|horizon|glass | look classic|rounded|horizon|glass|reset | look export|import PATH | effects animations|slide|shadows|wobbly|moving|transparency on|off | effects open none|fade|zoom | effects minimize none|scale|lamp | desktop WxH | "
                        L"taskbar-look|start-look classic|rounded|horizon|glass | background-animation static|light|cells | "
-                       L"title-scale on|off | metrics | scale PERCENT|auto | highcontrast on [THEME]|off|sync | access sticky|filter|toggle|mouse on|off|sync";
+                       L"title-scale on|off | metrics | scale PERCENT|auto | highcontrast on [THEME]|off|sync | access sticky|filter|toggle|mouse on|off|sync | "
+                       L"textsize PERCENT | caretwidth PIXELS";
     COLORREF c;
     int i;
     if (argc >= 2 && !lstrcmpW(argv[0], L"wallpaper")) {
@@ -686,6 +687,9 @@ int personalize_set(int argc, WCHAR **argv)
     else if (argc == 3 && !lstrcmpW(argv[0], L"access") && (!lstrcmpW(argv[2], L"on") || !lstrcmpW(argv[2], L"off")))
         why = access_set(argv[1], !lstrcmpW(argv[2], L"on"));
     else if (argc == 2 && !lstrcmpW(argv[0], L"access") && !lstrcmpW(argv[1], L"sync")) why = access_sync();
+    /* Ease of Access: Make text bigger (100-225), Text cursor thickness (1-20) */
+    else if (argc == 2 && !lstrcmpW(argv[0], L"textsize")) why = eoa_set_text_size((DWORD)_wtoi(argv[1]));
+    else if (argc == 2 && !lstrcmpW(argv[0], L"caretwidth")) why = eoa_set_caret_width((DWORD)_wtoi(argv[1]));
     else if (argc == 2 && !lstrcmpW(argv[0], L"accent") && parse_rgb(argv[1], &c)) why = pers_set_accent(c);
     else if (argc == 3 && !lstrcmpW(argv[0], L"mode") && (!lstrcmpW(argv[1], L"apps") || !lstrcmpW(argv[1], L"system")) &&
              (!lstrcmpW(argv[2], L"light") || !lstrcmpW(argv[2], L"dark")))

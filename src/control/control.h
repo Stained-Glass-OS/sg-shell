@@ -35,7 +35,7 @@ enum page_id {
     PG_S_APPS, PG_S_DEFAULTAPPS, PG_S_STARTUP,
     PG_S_YOURINFO, PG_S_SIGNIN, PG_S_OTHERUSERS, PG_S_KIOSK,
     PG_S_DATETIME, PG_S_REGION, PG_S_REGIONFMT, PG_S_LANGUAGE,
-    PG_S_EOA_DISPLAY, PG_S_EOA_KEYBOARD, PG_S_EOA_MOUSE, PG_S_EOA_MAGNIFIER, PG_S_EOA_NARRATOR, PG_S_EOA_CONTRAST,
+    PG_S_EOA_DISPLAY, PG_S_EOA_KEYBOARD, PG_S_EOA_MOUSE, PG_S_EOA_MAGNIFIER, PG_S_EOA_NARRATOR, PG_S_EOA_CONTRAST, PG_S_EOA_TEXTCURSOR,
     PG_S_PRIV_GENERAL, PG_S_PRIV_MIC, PG_S_PRIV_CAMERA, PG_S_PRIV_LOCATION,
     PG_S_UPDATE, PG_S_RECOVERY, PG_S_DEFENDER,
     PG_COUNT
@@ -102,9 +102,11 @@ struct cpl_palette {
     COLORREF bg, pane, pane_edge, text, subtle, title, link, link_hot, catlink, rule, ok, warn, navbar;
     COLORREF nav, nav_hot, nav_sel, card;       /* the Settings frame */
     COLORREF field, strong, soft, disabled, hot, line;
+    COLORREF on_sel;                            /* text on nav_sel / nav_hot / hot */
 };
 extern struct cpl_palette g_pal;
 extern BOOL g_dark;
+extern BOOL g_hc;               /* high contrast: the palette is the system colours */
 void pal_load(void);            /* read the mode */
 void pal_apply(HWND frame);     /* and follow it: brushes, title bar, page (frame may be NULL) */
 #define COL_BG        (g_pal.bg)
@@ -181,6 +183,9 @@ void access_apply(void);
 const WCHAR *access_set(const WCHAR *name, BOOL on);
 const WCHAR *access_sync(void);
 int access_sethc(const WCHAR *what);
+const WCHAR *eoa_set_text_size(DWORD pct);    /* Make text bigger, 100-225 */
+const WCHAR *eoa_set_caret_width(DWORD px);  /* Text cursor thickness, 1-20 */
+int access_sticky_indicator(BOOL background);
 /* read a whole Unix text file through Wine's Z: (UTF-8); caller frees */
 char *read_unix_file(const char *unix_path, DWORD *len);
 BOOL unix_path_exists(const char *unix_path);
