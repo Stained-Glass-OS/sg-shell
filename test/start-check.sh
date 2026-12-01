@@ -29,7 +29,7 @@ RC=0; DPY=${SG_DISPLAY:-87}; T=$(mktemp -d); chmod 755 "$T"; XP=""
 W=1280; H=800; BAR=40
 export HOME="$T"
 # shellcheck disable=SC2317
-cleanup() { "$WINESERVER" -k 2>/dev/null; [ -n "$XP" ] && kill "$XP" 2>/dev/null; rm -f "/tmp/.X${DPY}-lock"; rm -rf "$T"; }
+cleanup() { "$WINESERVER" -k 2>/dev/null; sg_kill_prefix "$WINEPREFIX" 2>/dev/null; [ -n "$XP" ] && kill "$XP" 2>/dev/null; rm -f "/tmp/.X${DPY}-lock"; rm -rf "$T"; }
 trap cleanup EXIT INT TERM
 pass() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; RC=1; }
@@ -259,6 +259,14 @@ poke; [ "$(val visible)" = 1 ] && [ "$(val search)" = "" ] && pass "and Start op
 xdotool type --delay 80 uninstall; sleep 1.5
 [ "$(d | sed -n 's/^best //p')" = "Apps & features" ] && pass "settings are found too: 'uninstall' -> Apps & features" || fail "settings search: $(d | grep '^best')"
 xdotool key Escape; sleep 1; poke
+# GitHub #23: the Region, Language and keyboard pages by their words, as Windows' Start finds them
+# (mutant SG_MUTANT_START_FEW_SETTINGS)
+for w in region:"Region settings" language:"Language settings" keyboard:"Edit language and keyboard options" printer:"Printers & scanners" wifi:"Wi-Fi settings"; do
+    xdotool type --delay 80 "${w%%:*}"; sleep 1.5
+    if d | grep -qxE "(best|item) ${w#*:}"; then pass "'${w%%:*}' finds ${w#*:}"
+    else fail "'${w%%:*}' search: $(d | grep -E '^(best|item)' | head -4 | tr '\n' ' ')"; fi
+    xdotool key Escape; sleep 1; poke
+done
 xdotool type --delay 80 environment; sleep 1.5
 d | sed -n 's/^best //p' | grep -q '^Edit .*environment variables' \
     && pass "'environment' finds the environment variables, as Windows' Start does ($(d | sed -n 's/^best //p'))" \
