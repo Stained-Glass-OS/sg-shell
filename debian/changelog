@@ -1,3 +1,19 @@
+sg-shell (0.1.0-361) unstable; urgency=medium
+
+  * sg-admind's "label" verb (ledger i1317): File Explorer's Rename on a
+    drive (wine-sg 8314) changes the volume label of the volume mounted
+    exactly at the drive's root -- any local volume, the system's too, as
+    Windows lets an administrator rename C: -- and nothing else: FAT (in
+    capitals, 11), exFAT (15), NTFS (32), ext2/3/4 (16 bytes), btrfs; a
+    folder of a volume, a device path or a write-protected disk is refused;
+    Wine's old .windows-label at the root goes; udev is told so udisks and
+    Wine's mount manager show the new label. Gate test/label-check.sh
+    (make test-label) with stand-ins; mutant SG_MUTANT_LABEL_FOLDER caught.
+    QA VM: a FAT volume renamed from File Explorer through the consent
+    prompt.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Wed, 02 Dec 2026 06:27:45 -0800
+
 sg-shell (0.1.0-360) unstable; urgency=medium
 
   * Updates, small items from the upgrade walk (ledger i1295):

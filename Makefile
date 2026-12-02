@@ -336,6 +336,11 @@ test-format-mutants:
 	! SG_MUTANT_FORMAT_SYSTEM_DISK=1 sh test/format-check.sh >/dev/null
 	! SG_MUTANT_FORMAT_FAT32_ANY=1 sh test/format-check.sh >/dev/null
 
+# File Explorer's Rename on a drive through sg-admind's label verb (i1317); the mutant must FAIL
+test-label:
+	sh test/label-check.sh
+	! SG_MUTANT_LABEL_FOLDER=1 sh test/label-check.sh >/dev/null
+
 test-project: build
 	sh test/project-check.sh
 

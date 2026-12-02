@@ -96,6 +96,12 @@
 #                            format it (1: quick; 0: zeros first, as Windows'
 #                            full format), unit 0 = default; unmounted first
 #                            and mounted again where it was
+#   label PATH LABEL         File Explorer's Rename on a drive (SetNameOf, ledger
+#                            i1317): the volume mounted exactly at PATH (a drive's
+#                            root, a Unix path; any local volume, the system's too,
+#                            as Windows lets an administrator rename C:) gets LABEL
+#                            -- FAT, exFAT, NTFS, ext2/3/4, btrfs; nothing else
+#                            about the volume changes
 #   restore-point SUBCOMMAND [ID]
 #                            restore points and going back (sg-session's
 #                            sg-snapshot): rollback ID, delete ID, create,
@@ -2345,6 +2351,77 @@ def mkfs_argv(fs, device, label, unit):
     return argv + [device]
 
 
+# ---- File Explorer's Rename on a drive (ledger i1317) ----------------------------
+# Windows lets an administrator change any local volume's label (a fixed disk,
+# the system's own C: included; removable media too). Only the label: the volume
+# is found by the exact mount at the drive's root, never by a device path the
+# caller names, and the label is checked against the file system's limits.
+LABEL_FS = {
+    # lsblk FSTYPE -> (program and its arguments before DEVICE LABEL, byte limit)
+    "vfat": (["fatlabel"], 11),
+    "exfat": (["exfatlabel"], 15),
+    "ntfs": (["ntfslabel", "--force"], 32),
+    "ext2": (["e2label"], 16),
+    "ext3": (["e2label"], 16),
+    "ext4": (["e2label"], 16),
+    "btrfs": (["btrfs", "filesystem", "label"], 255),
+}
+
+
+def label_target(path):
+    """(the volume mounted exactly at PATH, its mount point)"""
+    if not path.startswith("/") or any(ord(c) < 32 for c in path) or len(path) > 4096:
+        raise Refused("The drive is not valid.")
+    real = os.path.realpath(path)
+    for disk in lsblk_tree():
+        stack = [disk]
+        while stack:
+            node = stack.pop()
+            folder = TEST and os.environ.get("SG_MUTANT_LABEL_FOLDER") == "1" and \
+                any(real.startswith(m.rstrip("/") + "/") for m in mounts_of(node) if m != "/")
+            if (real in mounts_of(node) or folder) and node.get("type") in ("part", "disk", "loop", "crypt", "lvm"):
+                return node, real
+            stack += node.get("children") or []
+    raise Refused("This drive cannot be renamed here (it is not a volume of its own).")
+
+
+def op_label(args):
+    path, label = args
+    node, mount = label_target(path)
+    fs = (node.get("fstype") or "").lower()
+    if fs not in LABEL_FS:
+        raise Refused("The label of this drive (%s) cannot be changed." % (fs or "no file system"))
+    if node.get("ro") in (True, "1", 1):
+        raise Refused("The disk is write-protected.")
+    prog, limit = LABEL_FS[fs]
+    if any(ord(c) < 32 or c == "\x7f" for c in label) or "/" in label or "\\" in label:
+        raise Refused("The volume label is not valid.")
+    if fs == "vfat":
+        label = format_label("FAT32", label)
+    elif fs == "exfat":
+        label = format_label("exFAT", label)
+    elif len(label.encode()) > limit or (fs == "ntfs" and len(label) > 32):
+        raise Refused("The volume label is too long (at most %d characters)." % limit)
+    device = node.get("path") or ""
+    target = mount if fs == "btrfs" else device
+    if fs == "vfat" and not label:
+        must(["fatlabel", "-r", target], "The label could not be changed")   # no label, as Windows clears it
+    else:
+        must(prog + [target, label], "The label could not be changed")
+    # Wine's own way of keeping a label (a .windows-label file at the root) would
+    # hide the volume's: it goes, so File Explorer shows what was set
+    stale = os.path.join(mount, ".windows-label")
+    if os.path.isfile(stale) and not os.path.islink(stale):
+        try:
+            os.unlink(stale)
+        except OSError:
+            pass
+    # udisks reads the label again (Wine's mount manager follows its PropertiesChanged)
+    run(["udevadm", "trigger", "--action=change", "--settle", device], timeout=30)
+    log("label of %s (%s) set" % (device, fs))
+    return ["LABEL %s" % label]
+
+
 def op_format(args):
     device, fs, label, quick, unit = args
     if fs not in FORMAT_FS:
@@ -2443,6 +2520,7 @@ OPS = {
     "share-remove": (op_share_remove, 1),
     "format-check": (op_format_check, 1),
     "format": (op_format, 5),
+    "label": (op_label, 2),
 }
 # how many of the last fields are passwords (never logged)
 SECRET = {"join-domain": 1, "user-add": 1, "user-password": 1, "user-password-own": 2, "network-signin": 1}
