@@ -64,5 +64,14 @@ eval "$(xdotool getwindowgeometry --shell "$W2")"
 xdotool mousemove $((X + WIDTH / 4)) $((Y + HEIGHT - 20)) click 1
 i=0; while [ $i -lt 20 ] && [ ! -e "$T/rebooted" ]; do sleep 0.5; i=$((i + 1)); done
 grep -q reboot "$T/rebooted" 2>/dev/null && pass "Restart now restarts" || fail "Restart now did not restart"
+wineserver -k 2>/dev/null; sleep 1
+# wine-sg's line starts lower-case ("an update to ..."); the sentence does not (i1295).
+# Mutant: SG_NOTICE_EXE built with -DSG_MUTANT_RESTART_LOWERCASE.
+echo "*** System restart required: an update to the Windows programs' support (Wine) ***" > "$T/reboot-required"
+rm -f "$T/dump.txt"
+wine "$EXE" >/dev/null 2>&1 &
+waitwin || fail "no third notice"
+tr -d '\r' < "$T/dump.txt" 2>/dev/null | grep -q "body: An update to the Windows programs' support (Wine) was installed" \
+    && pass "a lower-case reason starts the sentence with a capital" || fail "body: $(grep body "$T/dump.txt" 2>/dev/null)"
 [ "$RC" = 0 ] && echo "RESULT: PASS" || echo "RESULT: FAIL"
 exit "$RC"

@@ -3,7 +3,8 @@
  * sg-update-prepare, installed by PackageKit at the next restart.
  *
  *   /system-update                          an update is staged for the next boot
- *   /var/lib/systemd/timers/stamp-sg-update-prepare.timer   when it last checked
+ *   /var/lib/sg-update/last-check            when it last checked (sg-update-prepare),
+ *   /var/lib/systemd/timers/stamp-sg-update-prepare.timer   ... or the timer's run
  *   /etc/apt/sources.list.d/NAME.sources    where updates come from
  *   /var/log/apt/history.log                what was installed, and when
  *
@@ -57,12 +58,37 @@ static void read_sources(struct ufacts *u)
     FindClose(h);
 }
 
+/* when updates were last looked for: sg-update-prepare's own stamp, written at
+ * each check -- the daily one and Settings' "Check for updates", which starts
+ * the service directly -- else the timer's (a system from before the stamp).
+ * The timer's alone stayed at the last daily run after a check by hand
+ * (i1295). SG_UPDATE_LASTCHECK: the stamp elsewhere (tests). */
+static BOOL last_check(SYSTEMTIME *st)
+{
+    char own[MAX_PATH];
+    SYSTEMTIME a, b;
+    BOOL ha, hb;
+    FILETIME fa, fb;
+    if (!GetEnvironmentVariableA("SG_UPDATE_LASTCHECK", own, sizeof(own))) lstrcpyA(own, "/var/lib/sg-update/last-check");
+#ifdef SG_MUTANT_LASTCHECK_TIMER_ONLY
+    own[0] = 0;
+#endif
+    ha = own[0] && unix_mtime(own, &a);
+    hb = unix_mtime("/var/lib/systemd/timers/stamp-sg-update-prepare.timer", &b);
+    if (ha && hb) {
+        SystemTimeToFileTime(&a, &fa); SystemTimeToFileTime(&b, &fb);
+        *st = CompareFileTime(&fa, &fb) >= 0 ? a : b;
+    } else if (ha) *st = a;
+    else if (hb) *st = b;
+    return ha || hb;
+}
+
 void update_gather(struct ufacts *u)
 {
     SYSTEMTIME st;
     memset(u, 0, sizeof(*u));
     u->pending = unix_path_exists("/system-update");
-    if ((u->checked = unix_mtime("/var/lib/systemd/timers/stamp-sg-update-prepare.timer", &st))) {
+    if ((u->checked = last_check(&st))) {
         WCHAR d[48], t[32];
         GetDateFormatW(LOCALE_USER_DEFAULT, DATE_LONGDATE, &st, NULL, d, ARRAYSIZE(d));
         GetTimeFormatW(LOCALE_USER_DEFAULT, TIME_NOSECONDS, &st, NULL, t, ARRAYSIZE(t));

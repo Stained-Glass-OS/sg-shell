@@ -602,6 +602,34 @@ static BOOL reg_show_recent(void)
     return v != 0;
 }
 
+/* part of the system rather than added: a shortcut in everyone's Start menu
+ * to a program in the Windows directory -- the administrative tools Wine's
+ * setup (re)makes, which an update may bring new. Windows' "Recently added"
+ * lists what people install, not its own tools (i1295). */
+static BOOL os_tool(const WCHAR *lnk)
+{
+    WCHAR common[MAX_PATH], windir[MAX_PATH], target[MAX_PATH] = L"", full[MAX_PATH];
+    IShellLinkW *link;
+    IPersistFile *file;
+    size_t n;
+#ifdef SG_MUTANT_START_OS_TOOLS_RECENT
+    return FALSE;
+#endif
+    if (!SHGetSpecialFolderPathW(NULL, common, CSIDL_COMMON_STARTMENU, FALSE) || !GetWindowsDirectoryW(windir, MAX_PATH)) return FALSE;
+    n = wcslen(common);
+    if (_wcsnicmp(lnk, common, n) || lnk[n] != '\\') return FALSE;
+    if (FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&link))) return FALSE;
+    if (SUCCEEDED(IShellLinkW_QueryInterface(link, &IID_IPersistFile, (void **)&file)))
+    {
+        if (SUCCEEDED(IPersistFile_Load(file, lnk, STGM_READ))) IShellLinkW_GetPath(link, target, MAX_PATH, NULL, SLGP_RAWPATH);
+        IPersistFile_Release(file);
+    }
+    IShellLinkW_Release(link);
+    if (!ExpandEnvironmentStringsW(target, full, MAX_PATH)) return FALSE;
+    n = wcslen(windir);
+    return !_wcsnicmp(full, windir, n) && full[n] == '\\';
+}
+
 static void build_list(void)
 {
     ULONGLONG since = first_run(), now64, week = 7ULL * 24 * 3600 * 10000000ULL;
@@ -657,6 +685,7 @@ static void build_list(void)
     {
         ULONGLONG c = ft64(g_apps[i].created);
         g_apps[i].recent = c > since && now64 - c < week;
+        if (g_apps[i].recent && os_tool(g_apps[i].path)) g_apps[i].recent = FALSE;
         if (!g_apps[i].recent) continue;
         for (j = g_nrecent; j > 0 && ft64(g_apps[recents[j - 1]].created) < c; j--)
             if (j < 3) recents[j] = recents[j - 1];
@@ -1446,6 +1475,26 @@ static int track(HMENU menu, POINT pt, const WCHAR *what)
     return cmd;
 }
 
+/* an update a restart installs (/system-update) or finishes (/run/reboot-required);
+ * SG_SYSTEM_UPDATE / SG_REBOOT_REQUIRED: DOS paths of stand-ins (tests) */
+static BOOL update_waits(void)
+{
+    static const struct { const WCHAR *env, *path; } marks[] = {
+        { L"SG_SYSTEM_UPDATE", L"\\\\?\\unix\\system-update" },
+#ifndef SG_MUTANT_START_REBOOT_REQUIRED_PLAIN
+        { L"SG_REBOOT_REQUIRED", L"\\\\?\\unix\\run\\reboot-required" },
+#endif
+    };
+    WCHAR path[MAX_PATH];
+    int i;
+    for (i = 0; i < (int)ARRAYSIZE(marks); i++)
+    {
+        if (!GetEnvironmentVariableW(marks[i].env, path, MAX_PATH)) lstrcpynW(path, marks[i].path, MAX_PATH);
+        if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) return TRUE;
+    }
+    return FALSE;
+}
+
 static void power_menu(POINT pt)
 {
     enum { P_LOCK = 1, P_SIGNOUT, P_SLEEP, P_HIBERNATE, P_RESTART, P_SHUTDOWN };
@@ -1458,10 +1507,10 @@ static void power_menu(POINT pt)
         menu_add(m, 0, NULL);
         if (g_can_suspend) menu_add(m, P_SLEEP, L"&Sleep");
         if (g_can_hibernate) menu_add(m, P_HIBERNATE, L"&Hibernate");
-        /* updates downloaded and staged for the next boot: a restart installs
-         * them, and says so, as Windows' "Update and restart" does */
-        menu_add(m, P_RESTART, GetFileAttributesW(L"\\\\?\\unix\\system-update") != INVALID_FILE_ATTRIBUTES
-                 ? L"Update and &restart" : L"&Restart");
+        /* updates downloaded and staged for the next boot, or installed and
+         * waiting for one (Install now, apt: reboot-required): a restart
+         * finishes them, and says so, as Windows' "Update and restart" does */
+        menu_add(m, P_RESTART, update_waits() ? L"Update and &restart" : L"&Restart");
         menu_add(m, P_SHUTDOWN, L"Sh&ut down");
     }
     cmd = track(m, pt, L"power");

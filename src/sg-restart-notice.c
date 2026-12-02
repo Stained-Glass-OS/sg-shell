@@ -35,6 +35,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wctype.h>
 #include "sg-mode.h"
 #include "sg-smooth.h"
 #include "sg-dpi.h"
@@ -150,6 +151,11 @@ static BOOL load(void)
     n = MultiByteToWideChar(CP_UTF8, 0, p, (int)(e - p), why, ARRAYSIZE(why) - 1);
     why[n > 0 ? n : 0] = 0;
     free(t);
+    /* the line names what came ("an update to the Windows programs' support
+     * (Wine)"); it starts the sentence, so with a capital (i1295) */
+#ifndef SG_MUTANT_RESTART_LOWERCASE
+    if (why[0]) why[0] = towupper(why[0]);
+#endif
     _snwprintf(g_body, ARRAYSIZE(g_body), L"%ls was installed and starts working when this PC restarts.",
                why[0] ? why : L"An update");
     return TRUE;

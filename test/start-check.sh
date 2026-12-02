@@ -89,10 +89,16 @@ esac > "\$out.part" && mv "\$out.part" "\$out"
 EOS
 chmod +x "$T/settingsctl"
 export SG_SETTINGSCTL="$T/settingsctl"
+# the machine's own /system-update and /run/reboot-required never reach the menu: stand-ins here
+SG_SYSTEM_UPDATE=$("$WINE" winepath -w "$T/system-update" 2>/dev/null | tr -d '\r')
+SG_REBOOT_REQUIRED=$("$WINE" winepath -w "$T/reboot-required" 2>/dev/null | tr -d '\r')
+export SG_SYSTEM_UPDATE SG_REBOOT_REQUIRED
 "$WINE" "$START" >/dev/null 2>&1 &
 sleep 4
 # added after the menu first ran: "Recently added"
 "$WINE" "$T/mklnk.exe" "$USERPROG" "Brand New App" 'C:\windows\notepad.exe' >/dev/null 2>&1
+# ...but not a system tool an update brought (wine.inf's Administrative Tools; i1295)
+"$WINE" "$T/mklnk.exe" "$COMMONPROG\\Administrative Tools" "Gate System Tool" 'C:\windows\system32\winver.exe' >/dev/null 2>&1
 
 d() { cat "$T/dump" 2>/dev/null; }
 has() { d | grep -qxF "$1"; }
@@ -117,6 +123,10 @@ d | grep -q '(no icon)' && fail "some apps have no icon: $(d | grep '(no icon)' 
 # (anywhere among the three: the host's own Linux apps, newly installed, are listed too)
 d | sed -n '/^header Recently added$/,/^header [^R]/p' | grep -qxF "item Brand New App" && pass "a new app is under Recently added" \
     || fail "Recently added: $(d | grep -E '^(header|item)' | head -6 | tr '\n' '|')"
+d | sed -n '/^header Recently added$/,/^header [^R]/p' | grep -qxF "item Gate System Tool" \
+    && fail "an OS tool new in everyone's Start menu is under Recently added (mutant START_OS_TOOLS_RECENT?)" \
+    || { has "item Gate System Tool" && pass "...but not a system tool an update added to everyone's Start menu (listed, not recent)" \
+         || fail "the new system tool is not listed at all"; }
 has "tile File Explorer" && has "tile Notepad" && has "tile Control Panel" && has "tile SG Store" && pass "pinned by default: File Explorer, Control Panel, Notepad, SG Store" || fail "tiles: $(d | grep '^tile')"
 shot open
 colors=$(import -window "$P" -depth 4 "$T/c.gif" 2>/dev/null; identify -format '%k' "$T/c.gif" 2>/dev/null || echo 1)
@@ -392,6 +402,13 @@ xdotool key Escape; sleep 2          # the menu closing asks logind again
 click 24 $((panel_y + 640 - 28))
 case "$(val menu_items)" in "Lock,Sign out,Restart,Shut down") pass "Sleep leaves the menu when logind says no (asked again after each menu)" ;; *) fail "with no suspend: $(val menu_items)" ;; esac
 xdotool key Escape; sleep 0.8
+# an update installed that finishes at the next start (Install now, apt: reboot-required): the
+# restart says so, as Windows' "Update and restart" (i1295). Mutant: START_REBOOT_REQUIRED_PLAIN.
+echo '*** System restart required ***' > "$T/reboot-required"
+click 24 $((panel_y + 640 - 28))
+case "$(val menu_items)" in *",Update and restart,Shut down") pass "an update waiting for a restart: Update and restart" ;; *) fail "with reboot-required: $(val menu_items)" ;; esac
+xdotool key Escape; sleep 0.8
+rm -f "$T/reboot-required"
 rm -f "$T/cannot-sleep"
 click 24 $((panel_y + 640 - 28))
 xdotool key Escape; sleep 2

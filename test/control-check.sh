@@ -157,6 +157,13 @@ want=no; [ -e /system-update ] && want=yes
 if [ -e /var/lib/systemd/timers/stamp-sg-update-prepare.timer ]; then
     [ "$(val "$out" update.lastcheck)" != never ] && pass "Update: the last check time" || fail "last check"
 else [ "$(val "$out" update.lastcheck)" = never ] && pass "Update: never checked (no timer stamp here)" || fail "last check"; fi
+# "Check for updates" starts sg-update-prepare.service directly, which leaves the timer's stamp as
+# it was: "Last checked" stayed at the last daily run (i1295). sg-update-prepare's own stamp, newer
+# than any timer stamp here, is the one shown. Mutant: SG_MUTANT_LASTCHECK_TIMER_ONLY.
+touch -d '2037-03-04 05:06' "$T/last-check"
+lc=$(SG_UPDATE_LASTCHECK="$T/last-check" WINEDEBUG=-all wine "$CTL" --dump update 2>/dev/null </dev/null | tr -d '\r' | sed -n 's/^update.lastcheck=//p')
+case "$lc" in *2037*) pass "Update: Last checked is sg-update-prepare's own stamp, a check by hand included ($lc)" ;;
+    *) fail "Last checked ignores sg-update-prepare's stamp: '$lc' (mutant LASTCHECK_TIMER_ONLY?)" ;; esac
 if [ -r /var/log/apt/history.log ]; then
     last=$(sed -n 's/^Start-Date: //p' /var/log/apt/history.log | tail -1)
     [ "$(echo "$out" | sed -n 's/^update.history=\([^|]*\)|.*/\1/p' | head -1)" = "$last" ] \
@@ -196,7 +203,7 @@ if command -v "${MINGW64:-x86_64-w64-mingw32-gcc}" >/dev/null && [ -f "$HERE/bui
     "${MINGW64:-x86_64-w64-mingw32-gcc}" -O2 -municode -mwindows -Wno-missing-field-initializers -DSG_MUTANT_CONTROL_NO_SETTINGS_REDIRECT \
         -o "$T/mut-control.exe" "$HERE"/src/control/*.c "$HERE/build/sg-control-res64.o" \
         -lcomctl32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lmsimg32 -liphlpapi -lws2_32 \
-        -lole32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool 2>/dev/null
+        -lole32 -loleaut32 -luuid -loleacc -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool -lsapi -lwinmm 2>/dev/null
     m=$(wine "$T/mut-control.exe" --resolve Microsoft.Display 2>/dev/null </dev/null | tr -d '\r')
     [ -n "$m" ] && [ "$m" != "settings=ms-settings:display" ] \
         && pass "MUTANT CONTROL_NO_SETTINGS_REDIRECT (Display stays Control Panel's) is caught ($m)" \
