@@ -1,3 +1,25 @@
+sg-shell (0.1.0-360) unstable; urgency=medium
+
+  * Updates, small items from the upgrade walk (ledger i1295):
+    - Settings > Updates' "Last checked" reads sg-update-prepare's own stamp
+      (sg-session 0.1.0-325), so a check by hand shows; the timer's stamp
+      only moved at the daily run. control-check + mutant
+      LASTCHECK_TIMER_ONLY. (control-check's CONTROL_NO_SETTINGS_REDIRECT
+      mutant build links with the current libraries again.)
+    - The restart notice's sentence starts with a capital ("An update to the
+      Windows programs' support (Wine) was installed ..."). restart-notice-
+      check + mutant RESTART_LOWERCASE.
+    - Start > Power says "Update and restart" also when an installed update
+      waits for a restart (/run/reboot-required: Install now, apt), not only
+      for one staged for the next boot. start-check + mutant
+      START_REBOOT_REQUIRED_PLAIN.
+    - Start's "Recently added" leaves out the system's own tools an update
+      brings (a shortcut in everyone's Start menu to a program in the Windows
+      directory: wine.inf's Administrative Tools). start-check + mutant
+      START_OS_TOOLS_RECENT.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Tue, 01 Dec 2026 21:38:23 -0800
+
 sg-shell (0.1.0-359) unstable; urgency=medium
 
   * apps14 (ledger i1211): the Visual C++ redistributable is installed when a program needs it,
