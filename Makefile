@@ -718,6 +718,12 @@ test-store: build
 test-store-ux: build
 	@sh test/store-ux-check.sh
 
+# "Install from a file..." opens its dialog and the Store keeps answering (GitHub #33: a WinRT
+# lookup at start made the window's thread multithreaded). test/store-filedialog-check.sh.
+.PHONY: test-store-filedialog
+test-store-filedialog: build
+	@sh test/store-filedialog-check.sh
+
 .PHONY: test-store-portable
 test-store-portable: build
 	@sh test/store-portable-check.sh

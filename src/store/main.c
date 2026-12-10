@@ -1796,6 +1796,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     const WCHAR *query = NULL;
     (void)prev; (void)cmdline; (void)show;
     GetEnvironmentVariableW(L"SG_STORE_DUMP", g_dump, MAX_PATH);
+    /* A window's thread is a single-threaded apartment, as every Windows GUI program's main thread:
+     * the common dialogs require it. Left to itself, the first app package looked up (msix.c's
+     * RoInitialize) made this thread multithreaded, and "Install from a file" froze the Store: the
+     * file dialog's shell objects ran in another apartment and called back into the dialog's window
+     * on this thread, which waited for them without handling messages (GitHub #33). */
+#ifndef SG_MUTANT_STORE_MTA
+    OleInitialize(NULL);
+#endif
     InitializeCriticalSection(&g_qlock);
     pkg_msix_add = msix_add;   /* the install engine adds app packages through PackageManager */
     /* what an ended Store or browser left of its downloads */
