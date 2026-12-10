@@ -255,16 +255,65 @@ static void input_repeat(void)
 enum { CMD_PRIMARY = CMD_PAGE_FIRST + 1, CMD_WHEEL, CMD_LINES, CMD_SPEED, CMD_DBLCLICK, CMD_HOVERSCROLL,
        CMD_SCROLL_MOUSE, CMD_SCROLL_PAD };
 
+/* The cursor speed follows the slider as it is dragged, as Windows' does: each new position goes
+ * to the compositor from a thread of its own (sg-settingsctl takes a moment; on the window's thread
+ * the slider stuck until each answer came, and the speed changed only when it was let go -- GitHub
+ * #31). Only the latest position is sent; Windows' own value is saved when the slider is let go. */
+static volatile LONG g_speed_want, g_speed_sent;
+static HANDLE g_speed_event;
+
+static DWORD WINAPI speed_thread(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        LONG want;
+        WaitForSingleObject(g_speed_event, INFINITE);
+        while ((want = g_speed_want) != g_speed_sent) {
+            WCHAR args[64];
+            BOOL ok;
+            _snwprintf(args, ARRAYSIZE(args), L"input speed mouse %ld", want);
+            free(ctl_run(args, &ok, NULL, 0, 5000));
+            InterlockedExchange(&g_speed_sent, want);
+        }
+    }
+    return 0;
+}
+
+static void speed_follow(int speed)
+{
+#ifdef SG_MUTANT_SPEED_WINDOWS_ONLY
+    return;
+#endif
+    InterlockedExchange(&g_speed_want, speed);
+    if (!g_speed_event) {
+        HANDLE t;
+        g_speed_event = CreateEventW(NULL, FALSE, FALSE, NULL);
+        if (g_speed_event && (t = CreateThread(NULL, 0, speed_thread, NULL, 0, NULL))) CloseHandle(t);
+    }
+    if (g_speed_event) SetEvent(g_speed_event);
+}
+
 void set_build_mouse(void)
 {
     static const WCHAR *const buttons[] = { L"Left", L"Right" };
     static const WCHAR *const wheel[] = { L"Multiple lines at a time", L"One screen at a time" };
     UINT lines = 3, speed = 10;
-    int y = st_title(L"Mouse");
+    int y = st_title(L"Mouse"), shown = 0;
+    WCHAR err[64];
+    BOOL input_ok;
+    char *input = ctl_run(L"input", &input_ok, err, ARRAYSIZE(err), 5000), buf[64];
+    const char *pos = NULL;
     SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
     SystemParametersInfoW(SPI_GETMOUSESPEED, 0, &speed, 0);
+    /* the speed the pointer has: the compositor's (Wine kept SPI_SETMOUSESPEED's value as 0 until
+     * wine-sg 8353, so the slider opened at the far left with the speed unchanged -- GitHub #31) */
+#ifndef SG_MUTANT_SPEED_FROM_SPI
+    while (input && ctl_line(input, "SPEED", &pos, buf, sizeof(buf)))
+        if (!strncmp(buf, "mouse\t", 6)) shown = atoi(buf + 6);
+#endif
+    if (shown < 1 || shown > 20) shown = speed >= 1 && speed <= 20 ? (int)speed : 10;
     st_combo(&y, L"Select your primary button", buttons, 2, GetSystemMetrics(SM_SWAPBUTTON) ? 1 : 0, CMD_PRIMARY);
-    st_slider(&y, L"Cursor speed", 1, 20, speed, CMD_SPEED);
+    st_slider(&y, L"Cursor speed", 1, 20, shown, CMD_SPEED);
     st_combo(&y, L"Roll the mouse wheel to scroll", wheel, 2, lines == WHEEL_PAGESCROLL ? 1 : 0, CMD_WHEEL);
     if (lines != WHEEL_PAGESCROLL) st_slider(&y, L"Choose how many lines to scroll each time", 1, 100, lines, CMD_LINES);
     st_slider(&y, L"Double-click speed", 200, 900, 1100 - (int)GetDoubleClickTime(), CMD_DBLCLICK);
@@ -275,17 +324,14 @@ void set_build_mouse(void)
      * (David 2026-11-13: natural scrolling should not be the default) */
     {
         static const WCHAR *const dir[] = { L"Down motion scrolls down", L"Down motion scrolls up (natural)" };
-        WCHAR err[64];
-        BOOL ok;
-        char *ans = ctl_run(L"input", &ok, err, ARRAYSIZE(err), 5000), buf[64];
-        const char *pos = NULL;
         int mouse = 0, pad = 0;
-        while (ans && ctl_line(ans, "SCROLL", &pos, buf, sizeof(buf))) {
+        pos = NULL;
+        while (input && ctl_line(input, "SCROLL", &pos, buf, sizeof(buf))) {
             if (!strncmp(buf, "mouse\tyes", 9)) mouse = 1;
             if (!strncmp(buf, "touchpad\tyes", 12)) pad = 1;
         }
-        free(ans);
-        if (ok) {
+        free(input);
+        if (input_ok) {
             st_combo(&y, L"Mouse wheel scrolling direction", dir, 2, mouse, CMD_SCROLL_MOUSE);
             st_combo(&y, L"Touchpad scrolling direction", dir, 2, pad, CMD_SCROLL_PAD);
         }
@@ -317,10 +363,18 @@ BOOL set_cmd_mouse(int id, int code, HWND ctl)
         if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) SystemParametersInfoW(SPI_SETWHEELSCROLLLINES, (UINT)SendMessageW(ctl, TBM_GETPOS, 0, 0), NULL, F);
         return TRUE;
     case CMD_SPEED:
-        if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) {
+        if (IS_SCROLL_CODE(code)) {
             int speed = (int)SendMessageW(ctl, TBM_GETPOS, 0, 0);
-            SystemParametersInfoW(SPI_SETMOUSESPEED, 0, (void *)(INT_PTR)speed, F);
-            input_speed(L"mouse", speed);
+#ifndef SG_MUTANT_SPEED_ON_RELEASE
+            speed_follow(speed);
+#endif
+            if (code == (PG_SCROLL_CODE | TB_ENDTRACK)) {
+                SystemParametersInfoW(SPI_SETMOUSESPEED, 0, (void *)(INT_PTR)speed, F);
+#ifdef SG_MUTANT_SPEED_ON_RELEASE
+                input_speed(L"mouse", speed);
+                (void)speed_follow;
+#endif
+            }
         }
         return TRUE;
     case CMD_DBLCLICK:

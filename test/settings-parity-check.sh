@@ -20,7 +20,7 @@
 #     temporary files and asks for the Recycle Bin's old items
 #
 # Mutants (make test-settings-parity): CONTROL_APPLETS_CATEGORY,
-# REGION_KEEP_OLD_VALUES, REGION_FORMAT_NOOP, SPEED_WINDOWS_ONLY,
+# REGION_KEEP_OLD_VALUES, REGION_FORMAT_NOOP, SPEED_WINDOWS_ONLY, SPEED_ON_RELEASE, SPEED_FROM_SPI (GitHub #31),
 # REPEAT_WINDOWS_ONLY, TOUCHPAD_TAP_NOOP, SENSE_NOOP, and (settings2) SENDER_NOOP, BATTERY_AS_AC,
 # SWAP_WINDOWS_ONLY, SENSE_SIGNIN_ONLY each fail it.
 #   - (settings2) Notifications' senders and their sound; Power & sleep's On battery power timers;
@@ -79,7 +79,8 @@ set -- \$args
 case "\$1" in
 storage) printf 'TRASHED 2\t200\n'; echo OK ;;
 power) printf 'POWER 10\t0\tyes\tno\t5\t15\tyes\tyes\n'; echo OK ;;
-input) [ \$# -eq 1 ] && printf 'SCROLL mouse\tno\nSCROLL touchpad\tno\nSPEED mouse\t10\nSPEED touchpad\t10\nTOUCHPAD yes\tyes\tyes\tyes\tyes\tyes\nREPEAT 600\t25\n'; echo OK ;;
+input) [ \$# -eq 1 ] && printf 'SCROLL mouse\tno\nSCROLL touchpad\tno\nSPEED mouse\t%s\nSPEED touchpad\t10\nTOUCHPAD yes\tyes\tyes\tyes\tyes\tyes\nREPEAT 600\t25\n' "\$(cat "$T/mouse-speed" 2>/dev/null || echo 10)"
+       [ "\$2" = speed ] && [ "\$3" = mouse ] && { sleep 0.3; echo "\$4" > "$T/mouse-speed"; }; echo OK ;;
 *) echo OK ;;
 esac
 } > "\$out.part"
@@ -190,6 +191,26 @@ if [ $# -eq 2 ]; then
     waitlog '^input speed mouse 3$' && pass "Mouse: the cursor speed reaches the compositor (input speed mouse 3)" \
         || fail "cursor speed: sg-settingsctl heard $(tr '\n' '|' < "$LOG")"
 else fail "no Cursor speed slider"; fi
+# (GitHub #31) the speed follows the slider while it is held, not only once it is let go: the
+# channel held down right of the thumb pages it along; and the page opens at the speed the
+# pointer has (the compositor's), though Windows' value is lost (MouseSensitivity 0: Wine kept
+# SPI_SETMOUSESPEED's as 0 until wine-sg 8353) -- the slider opened at the far left
+set -- $(tr -d '\r' < "$DUMP" | grep '^control msctls_trackbar32 ' | head -1 | sed -n 's/.* at=\([0-9]*\),\([0-9]*\).*/\1 \2/p')
+if [ $# -eq 2 ]; then
+    : > "$LOG"; xdotool mousemove "$(( $1 + 70 ))" "$2" mousedown 1; sleep 1.5
+    grep -q '^input speed mouse ' "$LOG" && pass "Mouse: the cursor speed follows the slider while it is held ($(grep -c '^input speed mouse ' "$LOG") changes before it is let go)" \
+        || fail "Mouse: nothing reached the compositor while the slider was held: $(tr '\n' '|' < "$LOG")"
+    xdotool mouseup 1; sleep 1.5
+    # the pointer's speed as the compositor has it, which Windows' value no longer says
+    SP=17; echo $SP > "$T/mouse-speed"
+    reg 'HKCU\Control Panel\Mouse' /v MouseSensitivity /d 0
+    wine start ms-settings:typing >/dev/null 2>&1; page_is Typing "ms-settings:typing (away from Mouse)" >/dev/null
+    wine start ms-settings:mousetouchpad >/dev/null 2>&1; page_is Mouse "ms-settings:mousetouchpad (opened again)" >/dev/null
+    sleep 0.5
+    got=$(tr -d '\r' < "$DUMP" | grep '^control msctls_trackbar32 ' | head -1 | sed -n 's/.* state=\([0-9-]*\).*/\1/p')
+    [ "$got" = "$SP" ] && pass "Mouse: opened again, the slider is at the pointer's speed ($got)" \
+        || fail "Mouse: opened again, the slider is at '$got', the pointer's speed is '$SP'"
+fi
 
 # Typing: the repeat delay reaches the compositor
 wine start ms-settings:typing >/dev/null 2>&1

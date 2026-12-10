@@ -1,3 +1,17 @@
+sg-shell (0.1.0-363) unstable; urgency=medium
+
+  * Settings > Mouse: the cursor speed follows the slider while it is
+    dragged, as Windows' does, from a thread of its own (only the latest
+    position goes to sg-settingsctl input speed; the slider stuck on each
+    answer and the speed changed only when it was let go), and the page
+    opens at the speed the pointer has -- the compositor's -- not Windows'
+    value, which wine-sg before 10.0-1311 (8353) saved as 0: the slider
+    reopened at the far left (GitHub #31). test/settings-parity-check.sh
+    checks both (0.1.0-361 fails them; mutants SPEED_ON_RELEASE,
+    SPEED_FROM_SPI caught, SPEED_WINDOWS_ONLY still).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Thu, 10 Dec 2026 12:28:55 -0800
+
 sg-shell (0.1.0-362) unstable; urgency=medium
 
   * SG Store: "Install from a file..." froze the Store (GitHub #33). The
