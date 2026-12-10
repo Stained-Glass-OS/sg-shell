@@ -1062,8 +1062,13 @@ static const WCHAR *const BTN_TIPS[B_COUNT] = { L"New snip (Ctrl+N)", L"Snipping
                                                 L"Highlighter", L"Eraser", L"Image crop", L"Undo (Ctrl+Z)",
                                                 L"Redo (Ctrl+Y)", L"Save as (Ctrl+S)", L"Copy (Ctrl+C)", L"Apply", L"Cancel" };
 
-static const COLORREF PEN_COLORS[] = { RGB(0, 0, 0), RGB(232, 17, 35), RGB(0, 120, 215), RGB(16, 124, 16), RGB(112, 48, 192), RGB(255, 255, 255) };
-static const WCHAR *const PEN_COLOR_NAMES[] = { L"Black", L"Red", L"Blue", L"Green", L"Purple", L"White" };
+/* The pen's colours, as the Snipping Tool's and Snip & Sketch's ballpoint pen offer them -- yellow
+ * and orange too, and any other from the colour picker (GitHub #32); red first, as on Windows 10. */
+static const COLORREF PEN_COLORS[] = { RGB(232, 17, 35), RGB(247, 99, 12), RGB(255, 214, 0), RGB(16, 124, 16),
+                                       RGB(0, 120, 215), RGB(112, 48, 192), RGB(0, 0, 0), RGB(255, 255, 255) };
+static const WCHAR *const PEN_COLOR_NAMES[] = { L"Red", L"Orange", L"Yellow", L"Green", L"Blue", L"Purple", L"Black", L"White" };
+#define PEN_CUSTOM ((int)ARRAYSIZE(PEN_COLORS))   /* ed.pen_color: the one picked with "Custom color..." */
+static COLORREF g_pen_custom = RGB(255, 140, 200), g_custom_colors[16];
 static const COLORREF HL_COLORS[] = { RGB(255, 240, 0), RGB(80, 230, 80), RGB(255, 120, 200), RGB(80, 200, 255) };
 static const WCHAR *const HL_COLOR_NAMES[] = { L"Yellow", L"Green", L"Pink", L"Aqua" };
 
@@ -1081,6 +1086,36 @@ static struct
     BOOL inking;
     HWND tip;
 } ed;
+
+static COLORREF pen_rgb(void)
+{
+    if (ed.pen_color == PEN_CUSTOM) return g_pen_custom;
+    return PEN_COLORS[ed.pen_color >= 0 && ed.pen_color < PEN_CUSTOM ? ed.pen_color : 0];
+}
+
+/* the pen's colour stays the person's choice from one snip to the next, as on Windows */
+static const WCHAR SNIP_KEY[] = L"Software\\Stained Glass\\Snipping Tool";
+
+static void pen_load(void)
+{
+    DWORD idx = 0, rgb = 0, size = sizeof(DWORD);
+    ed.pen_color = 0;   /* red */
+#ifdef SG_MUTANT_SNIP_PEN_BLACK
+    ed.pen_color = 6;
+#endif
+    if (!RegGetValueW(HKEY_CURRENT_USER, SNIP_KEY, L"PenCustomColor", RRF_RT_REG_DWORD, NULL, &rgb, &size))
+        g_pen_custom = rgb & 0xffffff;
+    size = sizeof(DWORD);
+    if (!RegGetValueW(HKEY_CURRENT_USER, SNIP_KEY, L"PenColor", RRF_RT_REG_DWORD, NULL, &idx, &size) && (int)idx <= PEN_CUSTOM)
+        ed.pen_color = (int)idx;
+}
+
+static void pen_save(void)
+{
+    DWORD idx = (DWORD)ed.pen_color, rgb = g_pen_custom;
+    RegSetKeyValueW(HKEY_CURRENT_USER, SNIP_KEY, L"PenColor", REG_DWORD, &idx, sizeof(idx));
+    RegSetKeyValueW(HKEY_CURRENT_USER, SNIP_KEY, L"PenCustomColor", REG_DWORD, &rgb, sizeof(rgb));
+}
 
 static BOOL g_clip_only;               /* started with /clip: no window until the toast is clicked */
 static void toast_show(IMG *im);
@@ -1227,7 +1262,7 @@ static void ed_button(HDC dc, int i)
         if (i == B_PEN || i == B_HIGHLIGHTER)
         {
             /* the ink's colour, under the tool */
-            COLORREF c = i == B_PEN ? PEN_COLORS[ed.pen_color] : HL_COLORS[ed.hl_color];
+            COLORREF c = i == B_PEN ? pen_rgb() : HL_COLORS[ed.hl_color];
             RECT sw = { b.left + S(11), b.bottom - S(9), b.right - S(11), b.bottom - S(5) };
             round_fill(dc, &sw, c, c == RGB(255, 255, 255) ? LINE : c, S(3));
         }
@@ -1525,8 +1560,14 @@ static void popup_menu(int which)
         }
     }
     else if (which == B_PEN)
+    {
         for (i = 0; i < (int)ARRAYSIZE(PEN_COLORS); i++)
             AppendMenuW(m, MF_STRING | (i == ed.pen_color ? MF_CHECKED : 0), 300 + i, PEN_COLOR_NAMES[i]);
+#ifndef SG_MUTANT_SNIP_NO_CUSTOM
+        AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+        AppendMenuW(m, MF_STRING | (ed.pen_color == PEN_CUSTOM ? MF_CHECKED : 0), 300 + PEN_CUSTOM, L"Custom color...");
+#endif
+    }
     else
         for (i = 0; i < (int)ARRAYSIZE(HL_COLORS); i++)
             AppendMenuW(m, MF_STRING | (i == ed.hl_color ? MF_CHECKED : 0), 400 + i, HL_COLOR_NAMES[i]);
@@ -1535,7 +1576,17 @@ static void popup_menu(int which)
     DestroyMenu(m);
     if (cmd >= 100 && cmd < 100 + M_COUNT) ed.mode = cmd - 100;
     else if (cmd >= 200 && cmd <= 210) ed.delay = cmd - 200;
-    else if (cmd >= 300 && cmd < 400) ed.pen_color = cmd - 300;
+    else if (cmd == 300 + PEN_CUSTOM)
+    {
+        /* any colour, from the colour picker Paint's "Edit colors" uses */
+        CHOOSECOLORW cc = { sizeof(cc) };
+        cc.hwndOwner = ed.hwnd;
+        cc.rgbResult = g_pen_custom;
+        cc.lpCustColors = g_custom_colors;
+        cc.Flags = CC_FULLOPEN | CC_RGBINIT;
+        if (ChooseColorW(&cc)) { g_pen_custom = cc.rgbResult; ed.pen_color = PEN_CUSTOM; pen_save(); }
+    }
+    else if (cmd >= 300 && cmd < 300 + PEN_CUSTOM) { ed.pen_color = cmd - 300; pen_save(); }
     else if (cmd >= 400 && cmd < 500) ed.hl_color = cmd - 400;
     ed.hot = -1;
     ed_refresh();
@@ -1652,7 +1703,7 @@ static LRESULT CALLBACK ed_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         {
             g_live = calloc(1, sizeof(*g_live));
             g_live->tool = ed.tool;
-            g_live->color = ed.tool == T_PEN ? PEN_COLORS[ed.pen_color] : HL_COLORS[ed.hl_color];
+            g_live->color = ed.tool == T_PEN ? pen_rgb() : HL_COLORS[ed.hl_color];
             g_live->width = ed.tool == T_PEN ? max(2, (int)(S(3) / ed.scale)) : max(8, (int)(S(16) / ed.scale));
             g_live->cap = 64; g_live->pts = malloc(64 * sizeof(POINT));
             ink_add(to_image(p));
@@ -1924,6 +1975,7 @@ static void dump(void)
         fprintf(f, "window_title=%ls\n", title);
         fprintf(f, "mode=%ls\ndelay=%d\n", MODE_KEYS[ed.mode], ed.delay);
         fprintf(f, "tool=%d\ncropping=%d\n", ed.tool, ed.cropping);
+        fprintf(f, "pen_color=%d %d %d\n", GetRValue(pen_rgb()), GetGValue(pen_rgb()), GetBValue(pen_rgb()));
         if (has_doc()) fprintf(f, "picture=%d %d\nstrokes=%d\nhistory=%d/%d\n", cur()->base->w, cur()->base->h, cur()->n, g_cur, g_nhist);
         put_rect(f, "canvas", NULL, ed.hwnd, ed.canvas);
         fprintf(f, "scale=%.4f\n", ed.scale);
@@ -1973,6 +2025,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     ReleaseDC(NULL, screen);
     if (g_dpi < 96) g_dpi = 96;
     if (GetEnvironmentVariableW(L"SG_SNIP_DUMP", dump_path, MAX_PATH)) g_dump_path = dump_path;
+    pen_load();
     g_font = make_font(100, FW_NORMAL);
     g_font_bold = make_font(100, FW_SEMIBOLD);
     g_font_small = make_font(90, FW_NORMAL);

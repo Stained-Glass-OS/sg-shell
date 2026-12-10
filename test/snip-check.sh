@@ -157,7 +157,30 @@ xdotool mousemove $((cx + 20)) $((cy + 60)); sleep 0.2; xdotool mousedown 1; sle
 xdotool mousemove $((cx + 70)) $((cy + 60)); sleep 0.1; xdotool mousemove $((cx + 120)) $((cy + 60)); sleep 0.2
 xdotool mouseup 1; sleep 0.5
 [ "$(D strokes)" = 1 ] && pass "a pen stroke is drawn" || fail "strokes: $(D strokes)"
+[ "$(D pen_color)" = "232 17 35" ] && pass "the pen is red to begin with, as on Windows 10 (GitHub #32)" \
+    || fail "the pen's first colour: $(D pen_color)"
 shot editor
+# the pen's colours (GitHub #32): yellow and orange among them, and any colour from the colour
+# picker; the pen again opens its colours -- Down to the third, Yellow
+# shellcheck disable=SC2046
+click $(centre "$(D button_pen)"); sleep 0.8
+xdotool key Down Down Down; sleep 0.3; xdotool key Return; sleep 0.8
+[ "$(D pen_color)" = "255 214 0" ] && pass "the pen's colours offer yellow (chosen)" || fail "after choosing the third colour: $(D pen_color)"
+# shellcheck disable=SC2046
+click $(centre "$(D button_pen)"); sleep 0.8
+xdotool key Down Down; sleep 0.3; xdotool key Return; sleep 0.8
+[ "$(D pen_color)" = "247 99 12" ] && pass "and orange" || fail "after choosing the second colour: $(D pen_color)"
+# shellcheck disable=SC2046
+click $(centre "$(D button_pen)"); sleep 0.8
+xdotool key End; sleep 0.3; xdotool key Return; sleep 1.5
+if xdotool search --name '^Color$' >/dev/null 2>&1; then pass "the last, Custom color..., opens the colour picker"
+    xdotool key Escape; sleep 0.8
+else fail "Custom color... opened no colour picker"; fi
+[ "$(D pen_color)" = "247 99 12" ] && pass "cancelled, the pen keeps its colour" || fail "after cancelling the picker: $(D pen_color)"
+# back to red for the stroke the saved picture is checked for
+# shellcheck disable=SC2046
+click $(centre "$(D button_pen)"); sleep 0.8
+xdotool key Down; sleep 0.3; xdotool key Return; sleep 0.8
 # crop: drag the bottom-right handle 100 left and 80 up, Enter
 # shellcheck disable=SC2046
 click $(centre "$(D button_crop)")
@@ -181,7 +204,7 @@ SAVED="$WINEPREFIX/drive_c/snip-saved.png"
 if [ -f "$SAVED" ]; then
     pass "Ctrl+S saved $(D saved)"
     file "$SAVED" | grep -q 'PNG image data, 300 x 240' && pass "it is a 300x240 PNG" || fail "saved file: $(file "$SAVED")"
-    r=$(check "$SAVED" 300 240 0,0=$RED 299,0=$GREEN 0,239=$BLUE 299,239=$YELLOW 70,60=0,0,0 70,80=$RED)
+    r=$(check "$SAVED" 300 240 0,0=$RED 299,0=$GREEN 0,239=$BLUE 299,239=$YELLOW 70,60=232,17,35 70,80=$RED)
     [ "$r" = OK ] && pass "the saved PNG has the snip's pixels and the pen stroke" || fail "saved pixels: $r"
 else fail "nothing saved (dump: $(D saved))"; fi
 [ -d "$WINEPREFIX/drive_c/users/$USER/Pictures/Screenshots" ] && pass "Pictures\\Screenshots is the default folder" \

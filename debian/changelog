@@ -1,3 +1,15 @@
+sg-shell (0.1.0-364) unstable; urgency=medium
+
+  * Snipping Tool: the pen's colours (GitHub #32) are Red -- the first
+    pen's, as on Windows 10 -- Orange, Yellow, Green, Blue, Purple, Black
+    and White, and "Custom color..." opens the colour picker (ChooseColor)
+    for any other; the choice is kept (HKCU\Software\Stained Glass\Snipping
+    Tool PenColor, PenCustomColor). test/snip-check.sh: red first, yellow
+    and orange chosen, the picker opens and a cancel keeps the colour
+    (0.1.0-361 fails; mutants SNIP_PEN_BLACK, SNIP_NO_CUSTOM caught).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Thu, 10 Dec 2026 12:28:58 -0800
+
 sg-shell (0.1.0-363) unstable; urgency=medium
 
   * Settings > Mouse: the cursor speed follows the slider while it is
