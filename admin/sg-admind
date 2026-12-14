@@ -47,6 +47,11 @@
 #   timezone-auto on|off                Set time zone automatically (sg-timezone-auto)
 #   location on|off                     the device's location switch: GeoClue runs
 #                                       only while on (sg-location)
+#   remote-desktop on|off               Settings > System > Remote Desktop: the
+#                                       elevated Settings wrote fDenyTSConnections
+#                                       and this applies it at once (sg-session's
+#                                       sg-remote-desktop set: sg-rdpd and the
+#                                       firewall's Remote Desktop group)
 #   ntp on|off
 #   time YYYY-MM-DD HH:MM:SS                 (only with synchronisation off)
 #   update-check
@@ -499,6 +504,27 @@ def op_location(args):
     if r.returncode != 0:
         raise Refused("Location access could not be changed.")
     return []
+
+
+RD_TOOL = os.environ.get("SG_ADMIN_RD_TOOL", "/usr/libexec/stained-glass/sg-remote-desktop")
+
+
+def op_remote_desktop(args):
+    """Remote Desktop on or off (Settings > System > Remote Desktop, ledger i1428): the registry's
+    fDenyTSConnections is the switch; the elevated Settings has written it, and sg-remote-desktop
+    turns sg-rdpd and the firewall's Remote Desktop group on or off now, not when Wine next writes
+    system.reg. Refused while Group Policy sets it."""
+    (v,) = args
+    if v not in ("on", "off"):
+        raise Refused("Remote Desktop is on or off.")
+    r = run([RD_TOOL, "set", v], timeout=120)
+    lines = [l for l in (r.stdout or "").splitlines() if l.strip()]
+    last = lines[-1] if lines else ""
+    if r.returncode == 0 and last == "OK":
+        return []
+    if last.startswith("ERROR ") and len(last.split(" ", 2)) > 2:
+        raise Refused(last.split(" ", 2)[2])
+    raise Refused("Remote Desktop could not be turned %s." % v)
 
 
 LOGIND_DROPIN = os.environ.get("SG_ADMIN_LOGIND_DROPIN", "/etc/systemd/logind.conf.d/60-stained-glass-power.conf")
@@ -2495,6 +2521,7 @@ OPS = {
     "timezone": (op_timezone, 1),
     "timezone-auto": (op_timezone_auto, 1),
     "location": (op_location, 1),
+    "remote-desktop": (op_remote_desktop, 1),
     "ntp": (op_ntp, 1),
     "defender": (op_defender, 1),
     "power-buttons": (op_power_buttons, 3),

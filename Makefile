@@ -428,6 +428,20 @@ test-settings-parity: build
 	   echo "settings-parity-check: mutant $$m caught"; \
 	 done
 
+# Settings > System > Remote Desktop (i1428): the switch and the registry's fDenyTSConnections agree
+# both ways, the change goes through sg-admind, Group Policy wins (test/remote-desktop-check.sh), and
+# each mutant build must fail it.
+.PHONY: test-remote-desktop
+test-remote-desktop: build
+	@sh test/remote-desktop-check.sh; rc=$$?; [ $$rc -eq 77 ] && exit 0 || [ $$rc -eq 0 ] || exit $$rc; \
+	 for m in RD_NO_REGISTRY RD_IGNORE_POLICY; do \
+	   $(MINGW64) $(SG_CFLAGS) -Wno-missing-field-initializers -DSG_MUTANT_$$m -o $(BUILD)/sg-settings-$$m.exe \
+	       $(CONTROL_SRC) $(BUILD)/sg-settings-res64.o $(CONTROL_LIBS) || exit 1; \
+	   SG_SETTINGS_EXE=$(BUILD)/sg-settings-$$m.exe sh test/remote-desktop-check.sh >/dev/null 2>&1; rc=$$?; \
+	   [ $$rc -eq 1 ] || { echo "remote-desktop-check: the mutant $$m was not caught ($$rc)"; exit 1; }; \
+	   echo "remote-desktop-check: mutant $$m caught"; \
+	 done
+
 # Settings > Updates' Install now and Update history (GitHub #25): test/updhist-check.sh, and
 # each mutant build must fail it.
 .PHONY: test-updhist

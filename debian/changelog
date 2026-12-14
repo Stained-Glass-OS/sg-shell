@@ -1,3 +1,21 @@
+sg-shell (0.1.0-365) unstable; urgency=medium
+
+  * Settings > System > Remote Desktop (ms-settings:remotedesktop; David
+    2026-12-13, ledger i1428): "Enable Remote Desktop", as on Windows --
+    the switch shows the registry's fDenyTSConnections (Group Policy's
+    wins and greys it, "managed by your organization"); turning it on
+    asks "Enable Remote Desktop?", and the change is an administrator's:
+    the elevated copy writes the value and asks sg-admind's new
+    "remote-desktop on|off" verb, which applies it at once through
+    sg-session's sg-remote-desktop (sg-session 0.1.0-331: sg-rdpd and the
+    firewall's Remote Desktop group). The page shows the PC name to
+    connect to and the port, and says why there is no Network Level
+    Authentication box. test/remote-desktop-check.sh (make
+    test-remote-desktop: both ways, the policy, mutants RD_NO_REGISTRY and
+    RD_IGNORE_POLICY) and admind-check's remote-desktop cases.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Sun, 13 Dec 2026 22:09:51 -0800
+
 sg-shell (0.1.0-364) unstable; urgency=medium
 
   * Snipping Tool: the pen's colours (GitHub #32) are Red -- the first

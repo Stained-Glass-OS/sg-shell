@@ -34,7 +34,7 @@ sudo:x:27:owner
 EOF
 
 # every stand-in records its name, arguments and stdin
-for tool in hostnamectl useradd userdel chpasswd gpasswd timedatectl systemctl sg-domain-join apt-get runuser sg-location smbcontrol; do
+for tool in hostnamectl useradd userdel chpasswd gpasswd timedatectl systemctl sg-domain-join apt-get runuser sg-location smbcontrol sg-remote-desktop; do
     cat > "$B/$tool" <<EOF
 #!/bin/sh
 in=\$(cat 2>/dev/null)
@@ -60,6 +60,13 @@ cat > "$B/loginctl" <<'EOF'
 [ "$2" = carol ] && { echo active; exit 0; }
 exit 1
 EOF
+# sg-remote-desktop (sg-session): OK, or refused while $T/rd-policy exists (Group Policy sets it)
+cat > "$B/sg-remote-desktop" <<EOF
+#!/bin/sh
+printf '%s %s | \n' sg-remote-desktop "\$*" >> "$CALLS"
+[ -f "$T/rd-policy" ] && { echo "ERROR managed Some settings are managed by your organization: Remote Desktop is set by Group Policy."; exit 4; }
+echo enabled; echo OK
+EOF
 # dpkg-query -L: the package's files, one of them its registry defaults
 cat > "$B/dpkg-query" <<'EOF'
 #!/bin/sh
@@ -69,7 +76,7 @@ chmod +x "$B"/*
 
 export SG_ADMIN_TEST=1 SG_ADMIN_SPOOL="$S" SG_ADMIN_PATH="$B" SG_ADMIN_ZONEINFO="$T/zoneinfo" \
     SG_ADMIN_HOSTS="$T/hosts" SG_ADMIN_SYSTEM_UID="$(id -u)" SG_ADMIN_TZ_AUTO="$T/tz-auto" SG_ADMIN_DEFENDER_CONF="$T/defender.conf" SG_ADMIN_DEFENDER_STATE="$T/def" SG_ADMIN_DEFENDER_RUNTIME="$T/defrun" SG_ADMIN_DEFENDER_EXCLUSIONS="$T/def-excl" SG_ADMIN_LOGIND_DROPIN="$T/logind.d/60-sg-power.conf" \
-    SG_ADMIN_LOCATION_TOOL="$B/sg-location" SG_ADMIN_SHARES_CONF="$T/samba/stained-glass-shares.conf" SG_ADMIN_SMB_CONF="$T/samba/smb.conf"
+    SG_ADMIN_LOCATION_TOOL="$B/sg-location" SG_ADMIN_RD_TOOL="$B/sg-remote-desktop" SG_ADMIN_SHARES_CONF="$T/samba/stained-glass-shares.conf" SG_ADMIN_SMB_CONF="$T/samba/smb.conf"
 # a fresh request id each time -- ask runs in $(...), so no shell variable
 next_id() { n=$(($(cat "$T/n" 2>/dev/null || echo 0) + 1)); echo "$n" > "$T/n"; printf '%016x' "$n"; }
 # ask VERB ARGS... -- file a request, run sg-admind, print the reply
@@ -194,6 +201,20 @@ r=$(ask location on)
 : > "$CALLS"
 r=$(ask location maybe)
 case "$(first "$r")" in "FAILED "*) ! grep -q sg-location "$CALLS" && pass "...only on or off" || fail "location maybe ran sg-location" ;; *) fail "accepted location maybe" ;; esac
+# Remote Desktop (Settings > System > Remote Desktop, i1428): sg-remote-desktop set on|off applies it at once
+: > "$CALLS"
+r=$(ask remote-desktop on)
+[ "$(first "$r")" = OK ] && grep -q '^sg-remote-desktop set on ' "$CALLS" && pass "turns Remote Desktop on (sg-remote-desktop set on)" || fail "remote-desktop on: $r $(cat "$CALLS")"
+: > "$CALLS"
+r=$(ask remote-desktop off)
+[ "$(first "$r")" = OK ] && grep -q '^sg-remote-desktop set off ' "$CALLS" && pass "...and off" || fail "remote-desktop off: $r"
+: > "$CALLS"
+r=$(ask remote-desktop maybe)
+case "$(first "$r")" in "FAILED "*) ! grep -q sg-remote-desktop "$CALLS" && pass "...only on or off" || fail "remote-desktop maybe ran sg-remote-desktop" ;; *) fail "accepted remote-desktop maybe" ;; esac
+touch "$T/rd-policy"
+r=$(ask remote-desktop on)
+case "$(first "$r")" in "FAILED Some settings are managed by your organization"*) pass "...refused, saying why, while Group Policy sets it" ;; *) fail "remote-desktop under a policy: $r" ;; esac
+rm -f "$T/rd-policy"
 # what the power button and the lid do (Power & sleep): logind's, a drop-in of our own
 r=$(ask power-buttons ignore suspend hibernate)
 [ "$(first "$r")" = OK ] && grep -qx 'HandleLidSwitch=ignore' "$T/logind.d/60-sg-power.conf" \
