@@ -54,6 +54,10 @@ awk '/^\[/ {if (hit) printf "%s", buf; buf = ""; hit = 0} {buf = buf $0 "\n"} /^
 awk '/^\[/ {sec=$0} sec ~ /Apps\\154\]/' "$CAT" | grep -q '^"SettingsFile"="%APPDATA%\\\\JAM Software\\\\TreeSize Free\\\\GlobalOptions.xml"$' \
   && awk '/^\[/ {sec=$0} sec ~ /Apps\\154\]/' "$CAT" | grep -q '<UseRibbonUI>False</UseRibbonUI>' \
   && pass "TreeSize Free is seeded to its menu-and-toolbar window" || fail "TreeSize Free has no UseRibbonUI false seed"
+# the network tools the network-apps walk proved (rdpnet1, i1519): offered, each with a key of its own
+for id in Famatech.AdvancedIPScanner angryziber.AngryIPScanner subhra74.XtremeDownloadManager; do
+    grep -qx "\"Source\"=\"winget:$id\"" "$CAT" && pass "the Store offers $id" || fail "the Store does not offer $id"
+done
 # IrfanView's uninstaller asks "Do you really want to uninstall?" and says "uninstalled" in boxes
 # unless it is given /silent: the Store waited on it (apps13 walk 2026-11-30)
 awk '/^\[/ {sec=$0} sec ~ /Apps\\25\]/' "$CAT" | grep -q '^"UninstallArgs"="/silent"$' \

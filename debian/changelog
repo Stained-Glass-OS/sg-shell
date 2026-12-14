@@ -1,3 +1,14 @@
+sg-shell (0.1.0-367) unstable; urgency=medium
+
+  * SG Store: Advanced IP Scanner, Angry IP Scanner and Xtreme Download
+    Manager (ledger i1519, the network-apps walk): each installed, opened
+    and used in the QA VM against a lab PC -- subnet scans that find the
+    lab's computers with their MACs (Angry IP Scanner with wine-sg 8460),
+    and a 20 MB HTTP download in 8 segments. test/store-catalog-check.sh
+    checks they are offered.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 14 Dec 2026 15:40:21 -0800
+
 sg-shell (0.1.0-366) unstable; urgency=medium
 
   * Store: a BitRock InstallBuilder uninstaller with no quiet command

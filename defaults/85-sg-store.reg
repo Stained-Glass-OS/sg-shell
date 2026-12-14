@@ -6171,6 +6171,45 @@ Windows Registry Editor Version 5.00
 "Homepage"="https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist"
 "Icon"="https://www.microsoft.com/favicon.ico"
 
+; Network tools the network-apps walk (rdpnet1, ledger i1519) installed, opened and used in the
+; QA VM against a lab PC: subnet scans (both found the two lab computers, with their MACs) and an
+; HTTP download in 8 segments.
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\378]
+"Name"="Advanced IP Scanner"
+"Publisher"="Famatech"
+"Description"="Find the computers and devices on your network, and their shared folders."
+"Category"="Internet"
+"Colour"=dword:00e65100
+"Tier"="windows"
+"Source"="winget:Famatech.AdvancedIPScanner"
+"DetectName"="Advanced IP Scanner"
+"License"="Proprietary: free to use (not open source)"
+"Homepage"="https://www.advanced-ip-scanner.com/"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\379]
+"Name"="Angry IP Scanner"
+"Publisher"="Anton Keks"
+"Description"="Scan a range of IP addresses for the computers that answer, their names and open ports."
+"Category"="Internet"
+"Colour"=dword:00c62828
+"Tier"="windows"
+"Source"="winget:angryziber.AngryIPScanner"
+"DetectName"="Angry IP Scanner"
+"License"="Open source (GPL-2.0)"
+"Homepage"="https://angryip.org/"
+
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\380]
+"Name"="Xtreme Download Manager"
+"Publisher"="subhra74"
+"Description"="Download files faster in several pieces at once, and resume broken downloads."
+"Category"="Internet"
+"Colour"=dword:0000838f
+"Tier"="windows"
+"Source"="winget:subhra74.XtremeDownloadManager"
+"DetectName"="Xtreme Download Manager"
+"License"="Open source (GPL-2.0)"
+"Homepage"="https://xtremedownloadmanager.com/"
+
 ; App package frameworks Windows comes with, which app packages' winget
 ; manifests leave out: when PackageManager says one is missing (0x80073CF3,
 ; "Provide the framework NAME"), the store installs its winget package and
