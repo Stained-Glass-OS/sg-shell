@@ -115,6 +115,7 @@
 #   SG_MUTANT_SHOWPARTS   takes a hidden part's entry (SystemComponent) for the app's
 #   SG_MUTANT_NONSISSILENT runs an NSIS uninstaller without a quiet command as it is (no /S)
 #   SG_MUTANT_NSISTAIL puts /S after NSIS's _?=DIR (read as part of the folder)
+#   SG_MUTANT_NOBITROCK runs a BitRock InstallBuilder uninstaller without --mode unattended
 #   SG_MUTANT_NOINSTALLTREE says Installed when an installer that relaunched itself exits (DYMO Label)
 #   SG_MUTANT_NOELEVATEDTREE does not follow a consent-run installer's parentless copy
 #   SG_MUTANT_NODISKHINT  a failed install on a nearly full drive does not say so (Edge: "code 91")
@@ -196,7 +197,7 @@ build_mut() { # define outfile
     "$MINGW" -municode -mwindows -O1 -Wno-missing-field-initializers -I"$HERE/src/browser" -I"$HERE/src/store" -I"$HERE/src/zip" \
         "-D$1" -o "$2" $STORE_SRC $STORE_LIBS 2>>"$T/cc.log"
 }
-for m in NOHASH LINUXMIXED LINUXBYNAME SUBSTRING NOUPDATE ANYTYPE NOZIP NOSEARCH NOCUSTOM NOLAUNCH NOELEVATE NOWOWCU NOPLUS NODESKTOP NODEPINSTALL NOUNINSTALL NOPAIR NOICON NOQUEUE NOQUIET NOIEXPRESS NOCABDLL WHOLEHIT BATCH_PER_APP HELPER_ANYONE STORE_ALWAYS_LIGHT NO_SELECT_ALL MULTI_INSTANCE NOTREE NONESTEDFILE SYSTEMUNINSTALL NOINNOSCOPE NOSWEEP NODEPENDS DEPRECORD PIDREUSE NO429RETRY NOBESTMATCH NOREGISTER SHOWPARTS NONSISSILENT NOCHROMIUMFORCE NOINVOKER NOUNINVOKER NOMACHINEELEVATE NOUNINSTARGS NOINSTALLARGS NOMSIQUIET NOFORGET NOCLOSEAPP NOPARTS NSISTAIL NODISKHINT NOINSTALLTREE NOELEVATEDTREE NEEDEDBYSYSTEM ALTSKIP NOSQUASH NOAFTERWAIT NOPINDEPENDS NOSUCCESSCODES NOSTOREDEP NOOTHERBUILD RECORDASUSER NOCAB64 ADMINMACHINE NOSCOPEPIN NOMIRROR WAITLASTMESSAGE NOSTARTLINK NOSEED SEEDEMPTYKEPT NOCDN NOCDNHASH NOREGISTERWAIT NODETECTREGISTER SHALLOWSTART KEEPSTORELINK NOMSIELEVATE NOPORTABLE ONEFILE PARTBYCMD NOMSIX PKGFIRST WRAPPEDLEAVE NOFRAMEWORK NOSHUTDOWN DOTNAME NOREPLACEARGS UNINSTNAMED NOSUITEFOLDER KEEPDEADLINKS PACKAGE_NO_MANIFEST NOCATALOGELEVATE NOCATALOGSCOPE CACHEDSETUP CONSOLEICON VCREDIST_PROVIDED; do
+for m in NOHASH LINUXMIXED LINUXBYNAME SUBSTRING NOUPDATE ANYTYPE NOZIP NOSEARCH NOCUSTOM NOLAUNCH NOELEVATE NOWOWCU NOPLUS NODESKTOP NODEPINSTALL NOUNINSTALL NOPAIR NOICON NOQUEUE NOQUIET NOIEXPRESS NOCABDLL WHOLEHIT BATCH_PER_APP HELPER_ANYONE STORE_ALWAYS_LIGHT NO_SELECT_ALL MULTI_INSTANCE NOTREE NONESTEDFILE SYSTEMUNINSTALL NOINNOSCOPE NOSWEEP NODEPENDS DEPRECORD PIDREUSE NO429RETRY NOBESTMATCH NOREGISTER SHOWPARTS NONSISSILENT NOBITROCK NOCHROMIUMFORCE NOINVOKER NOUNINVOKER NOMACHINEELEVATE NOUNINSTARGS NOINSTALLARGS NOMSIQUIET NOFORGET NOCLOSEAPP NOPARTS NSISTAIL NODISKHINT NOINSTALLTREE NOELEVATEDTREE NEEDEDBYSYSTEM ALTSKIP NOSQUASH NOAFTERWAIT NOPINDEPENDS NOSUCCESSCODES NOSTOREDEP NOOTHERBUILD RECORDASUSER NOCAB64 ADMINMACHINE NOSCOPEPIN NOMIRROR WAITLASTMESSAGE NOSTARTLINK NOSEED SEEDEMPTYKEPT NOCDN NOCDNHASH NOREGISTERWAIT NODETECTREGISTER SHALLOWSTART KEEPSTORELINK NOMSIELEVATE NOPORTABLE ONEFILE PARTBYCMD NOMSIX PKGFIRST WRAPPEDLEAVE NOFRAMEWORK NOSHUTDOWN DOTNAME NOREPLACEARGS UNINSTNAMED NOSUITEFOLDER KEEPDEADLINKS PACKAGE_NO_MANIFEST NOCATALOGELEVATE NOCATALOGSCOPE CACHEDSETUP CONSOLEICON VCREDIST_PROVIDED; do
     build_mut "SG_MUTANT_$m" "$T/mut-$(echo $m | tr 'A-Z' 'a-z').exe" || fail "mutant $m does not build: $(tail -3 "$T/cc.log")"
 done
 
@@ -2255,6 +2256,24 @@ r=$(nsis_tail_case "$EXE")
 case "$r" in *"/ui /S _?=C:\Program Files\Fake App"*) pass "/S goes before NSIS's _?=DIR, which stays last (foobar2000)" ;; *) fail "NSIS _?= uninstall: $r" ;; esac
 r=$(nsis_tail_case "$T/mut-nsistail.exe")
 case "$r" in *"_?=C:\Program Files\Fake App /S"*) pass "MUTANT NSISTAIL puts /S inside the folder (gate catches it)" ;; *) fail "NSISTAIL not detected: $r" ;; esac
+# a BitRock InstallBuilder uninstaller with no quiet command (SQLiteStudio
+# 3.4): "Do you want to uninstall SQLiteStudio and all of its modules?" waited
+# for a click; the store runs it with its silent mode, --mode unattended
+bitrock_case() { # EXE BITROCK(1|0) -- what the uninstaller was asked
+    SG_FAKE_KEY=FakeApp SG_FAKE_DISPLAY='Fake App' SG_FAKE_VERSION=1.10.0 SG_FAKE_DIR='Fake App' wine "$EXE" --install 01 >/dev/null 2>&1
+    wine reg delete 'HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\FakeApp' /v QuietUninstallString /f >/dev/null 2>&1
+    [ "$2" = 1 ] && printf '\000BitRock Installer\000' >> "$WINEPREFIX/drive_c/Program Files/Fake App/uninst.exe"
+    rm -f "$G/uninstall.log"
+    SG_MUT="$1" run --uninstall 01
+    tr '\n' ' ' < "$G/uninstall.log" 2>/dev/null
+    ununinstall FakeApp; sleep 0.5
+}
+r=$(bitrock_case "$EXE" 1)
+case "$r" in *"/ui --mode unattended"*) pass "a BitRock InstallBuilder uninstaller with no quiet command runs with --mode unattended (SQLiteStudio)" ;; *) fail "BitRock uninstall: $r" ;; esac
+r=$(bitrock_case "$EXE" 0)
+case "$r" in *"--mode"*) fail "--mode given to an uninstaller that is not BitRock's: $r" ;; *"/ui"*) pass "...and not to one that is not BitRock's" ;; *) fail "non-BitRock uninstall: $r" ;; esac
+r=$(bitrock_case "$T/mut-nobitrock.exe" 1)
+case "$r" in *"--mode"*) fail "NOBITROCK not detected: $r" ;; *"/ui"*) pass "MUTANT NOBITROCK leaves SQLiteStudio's uninstaller asking (gate catches it)" ;; *) fail "NOBITROCK run: $r" ;; esac
 # a Chromium-family uninstaller ("setup.exe --uninstall": Vivaldi, Brave):
 # its "Are you sure?" waited for a click; --force-uninstall removes it quietly
 chromium_case() { # EXE -- what the uninstaller was asked

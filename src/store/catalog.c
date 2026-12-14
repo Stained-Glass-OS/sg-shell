@@ -1870,6 +1870,31 @@ static BOOL is_nsis(const WCHAR *file)
     return found;
 }
 
+/* whether FILE carries SIG anywhere in its first 32 MB (read in 1 MB pieces
+ * that overlap by the signature's length) */
+static BOOL file_has(const WCHAR *file, const char *sig)
+{
+    size_t len = strlen(sig);
+    HANDLE h = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    char *buf;
+    DWORD got = 0, keep = 0, i, total = 0;
+    BOOL found = FALSE;
+    if (h == INVALID_HANDLE_VALUE) return FALSE;
+    if ((buf = HeapAlloc(GetProcessHeap(), 0, (1 << 20) + len))) {
+        while (!found && total < (32u << 20) && ReadFile(h, buf + keep, 1 << 20, &got, NULL) && got) {
+            DWORD n = keep + got;
+            total += got;
+            for (i = 0; i + len <= n && !found; i++)
+                found = buf[i] == sig[0] && !memcmp(buf + i, sig, len);
+            keep = n < len - 1 ? n : (DWORD)len - 1;
+            memmove(buf, buf + n - keep, keep);
+        }
+        HeapFree(GetProcessHeap(), 0, buf);
+    }
+    CloseHandle(h);
+    return found;
+}
+
 /* where (root and key) the entry it found lives, when root is given */
 static BOOL uninstall_command(const WCHAR *needle, const WCHAR *quiet_args, WCHAR *cmd, int cch,
                               HKEY *root, WCHAR *entry, int ecch)
@@ -1969,7 +1994,19 @@ static BOOL uninstall_command(const WCHAR *needle, const WCHAR *quiet_args, WCHA
         BOOL has_s = FALSE;
         for (; (w = wcsstr(w, L"/S")); w += 2)   /* the word /S, NSIS's: case counts */
             if ((w == args || w[-1] == L' ') && (!w[2] || w[2] == L' ')) has_s = TRUE;
-        if (!has_s && is_nsis(file) && lstrlenW(cmd) + 4 < cch) add_switch(cmd, cch, L"/S");
+        if (!has_s && is_nsis(file) && lstrlenW(cmd) + 4 < cch) { add_switch(cmd, cch, L"/S"); quiet = TRUE; }
+#endif
+    }
+    /* a BitRock InstallBuilder uninstaller with no quiet command (SQLiteStudio
+     * 3.4's uninstall.exe): "Do you want to uninstall SQLiteStudio and all of
+     * its modules?" waited for a click and the store said "not removed".
+     * --mode unattended is its silent mode, the one winget installs it with. */
+    if (cmd[0] && !quiet) {
+        WCHAR file[MAX_PATH], args[MAX_PATH];
+        split_command(cmd, file, args, MAX_PATH);
+#ifndef SG_MUTANT_NOBITROCK
+        if (!StrStrIW(args, L"--mode") && file_has(file, "BitRock Installer") && lstrlenW(cmd) + 20 < cch)
+            add_switch(cmd, cch, L"--mode unattended");
 #endif
     }
     return cmd[0] != 0;
