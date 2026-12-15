@@ -1,3 +1,14 @@
+sg-shell (0.1.0-368) unstable; urgency=medium
+
+  * Store: an Inno Setup uninstaller (unins000.exe) runs with /VERYSILENT
+    /SUPPRESSMSGBOXES /NORESTART, winget's Inno switches, in place of its
+    entry's /SILENT, which still showed the program's own questions
+    (i1471: DOSBox-X's "keep the configuration file?" waited on the
+    administrator's display and the uninstall never finished). Gate
+    test/store-check.sh inno_case.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 14 Dec 2026 17:13:47 -0800
+
 sg-shell (0.1.0-367) unstable; urgency=medium
 
   * SG Store: Advanced IP Scanner, Angry IP Scanner and Xtreme Download

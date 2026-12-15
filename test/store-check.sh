@@ -116,6 +116,7 @@
 #   SG_MUTANT_NONSISSILENT runs an NSIS uninstaller without a quiet command as it is (no /S)
 #   SG_MUTANT_NSISTAIL puts /S after NSIS's _?=DIR (read as part of the folder)
 #   SG_MUTANT_NOBITROCK runs a BitRock InstallBuilder uninstaller without --mode unattended
+#   SG_MUTANT_NOINNOVERYSILENT runs an Inno Setup uninstaller with its entry's /SILENT (its questions show)
 #   SG_MUTANT_NOINSTALLTREE says Installed when an installer that relaunched itself exits (DYMO Label)
 #   SG_MUTANT_NOELEVATEDTREE does not follow a consent-run installer's parentless copy
 #   SG_MUTANT_NODISKHINT  a failed install on a nearly full drive does not say so (Edge: "code 91")
@@ -197,7 +198,7 @@ build_mut() { # define outfile
     "$MINGW" -municode -mwindows -O1 -Wno-missing-field-initializers -I"$HERE/src/browser" -I"$HERE/src/store" -I"$HERE/src/zip" \
         "-D$1" -o "$2" $STORE_SRC $STORE_LIBS 2>>"$T/cc.log"
 }
-for m in NOHASH LINUXMIXED LINUXBYNAME SUBSTRING NOUPDATE ANYTYPE NOZIP NOSEARCH NOCUSTOM NOLAUNCH NOELEVATE NOWOWCU NOPLUS NODESKTOP NODEPINSTALL NOUNINSTALL NOPAIR NOICON NOQUEUE NOQUIET NOIEXPRESS NOCABDLL WHOLEHIT BATCH_PER_APP HELPER_ANYONE STORE_ALWAYS_LIGHT NO_SELECT_ALL MULTI_INSTANCE NOTREE NONESTEDFILE SYSTEMUNINSTALL NOINNOSCOPE NOSWEEP NODEPENDS DEPRECORD PIDREUSE NO429RETRY NOBESTMATCH NOREGISTER SHOWPARTS NONSISSILENT NOBITROCK NOCHROMIUMFORCE NOINVOKER NOUNINVOKER NOMACHINEELEVATE NOUNINSTARGS NOINSTALLARGS NOMSIQUIET NOFORGET NOCLOSEAPP NOPARTS NSISTAIL NODISKHINT NOINSTALLTREE NOELEVATEDTREE NEEDEDBYSYSTEM ALTSKIP NOSQUASH NOAFTERWAIT NOPINDEPENDS NOSUCCESSCODES NOSTOREDEP NOOTHERBUILD RECORDASUSER NOCAB64 ADMINMACHINE NOSCOPEPIN NOMIRROR WAITLASTMESSAGE NOSTARTLINK NOSEED SEEDEMPTYKEPT NOCDN NOCDNHASH NOREGISTERWAIT NODETECTREGISTER SHALLOWSTART KEEPSTORELINK NOMSIELEVATE NOPORTABLE ONEFILE PARTBYCMD NOMSIX PKGFIRST WRAPPEDLEAVE NOFRAMEWORK NOSHUTDOWN DOTNAME NOREPLACEARGS UNINSTNAMED NOSUITEFOLDER KEEPDEADLINKS PACKAGE_NO_MANIFEST NOCATALOGELEVATE NOCATALOGSCOPE CACHEDSETUP CONSOLEICON VCREDIST_PROVIDED; do
+for m in NOHASH LINUXMIXED LINUXBYNAME SUBSTRING NOUPDATE ANYTYPE NOZIP NOSEARCH NOCUSTOM NOLAUNCH NOELEVATE NOWOWCU NOPLUS NODESKTOP NODEPINSTALL NOUNINSTALL NOPAIR NOICON NOQUEUE NOQUIET NOIEXPRESS NOCABDLL WHOLEHIT BATCH_PER_APP HELPER_ANYONE STORE_ALWAYS_LIGHT NO_SELECT_ALL MULTI_INSTANCE NOTREE NONESTEDFILE SYSTEMUNINSTALL NOINNOSCOPE NOSWEEP NODEPENDS DEPRECORD PIDREUSE NO429RETRY NOBESTMATCH NOREGISTER SHOWPARTS NONSISSILENT NOBITROCK NOINNOVERYSILENT NOCHROMIUMFORCE NOINVOKER NOUNINVOKER NOMACHINEELEVATE NOUNINSTARGS NOINSTALLARGS NOMSIQUIET NOFORGET NOCLOSEAPP NOPARTS NSISTAIL NODISKHINT NOINSTALLTREE NOELEVATEDTREE NEEDEDBYSYSTEM ALTSKIP NOSQUASH NOAFTERWAIT NOPINDEPENDS NOSUCCESSCODES NOSTOREDEP NOOTHERBUILD RECORDASUSER NOCAB64 ADMINMACHINE NOSCOPEPIN NOMIRROR WAITLASTMESSAGE NOSTARTLINK NOSEED SEEDEMPTYKEPT NOCDN NOCDNHASH NOREGISTERWAIT NODETECTREGISTER SHALLOWSTART KEEPSTORELINK NOMSIELEVATE NOPORTABLE ONEFILE PARTBYCMD NOMSIX PKGFIRST WRAPPEDLEAVE NOFRAMEWORK NOSHUTDOWN DOTNAME NOREPLACEARGS UNINSTNAMED NOSUITEFOLDER KEEPDEADLINKS PACKAGE_NO_MANIFEST NOCATALOGELEVATE NOCATALOGSCOPE CACHEDSETUP CONSOLEICON VCREDIST_PROVIDED; do
     build_mut "SG_MUTANT_$m" "$T/mut-$(echo $m | tr 'A-Z' 'a-z').exe" || fail "mutant $m does not build: $(tail -3 "$T/cc.log")"
 done
 
@@ -2274,6 +2275,26 @@ r=$(bitrock_case "$EXE" 0)
 case "$r" in *"--mode"*) fail "--mode given to an uninstaller that is not BitRock's: $r" ;; *"/ui"*) pass "...and not to one that is not BitRock's" ;; *) fail "non-BitRock uninstall: $r" ;; esac
 r=$(bitrock_case "$T/mut-nobitrock.exe" 1)
 case "$r" in *"--mode"*) fail "NOBITROCK not detected: $r" ;; *"/ui"*) pass "MUTANT NOBITROCK leaves SQLiteStudio's uninstaller asking (gate catches it)" ;; *) fail "NOBITROCK run: $r" ;; esac
+# an Inno Setup uninstaller (unins000.exe): its entry's quiet command "/SILENT"
+# still shows the program's own questions (DOSBox-X: "keep the configuration
+# file dosbox-x.conf?" waited for a click); the store gives winget's Inno
+# switches, /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+inno_case() { # EXE NAME QUIETARGS -- what the uninstaller was asked
+    SG_FAKE_KEY=FakeApp SG_FAKE_DISPLAY='Fake App' SG_FAKE_VERSION=1.10.0 SG_FAKE_DIR='Fake App' wine "$EXE" --install 01 >/dev/null 2>&1
+    cp "$WINEPREFIX/drive_c/Program Files/Fake App/uninst.exe" "$WINEPREFIX/drive_c/Program Files/Fake App/$2"
+    u=$(wine reg query 'HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\FakeApp' /v UninstallString 2>/dev/null | tr -d '\r' | sed -n 's/.*REG_SZ *//p')
+    wine reg add 'HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\FakeApp' /v QuietUninstallString /d "$(printf '%s' "$u" | sed "s/uninst\.exe/$2/") $3" /f >/dev/null 2>&1
+    rm -f "$G/uninstall.log"
+    SG_MUT="$1" run --uninstall 01
+    tr '\n' ' ' < "$G/uninstall.log" 2>/dev/null
+    ununinstall FakeApp; sleep 0.5
+}
+r=$(inno_case "$EXE" unins000.exe /SILENT)
+case "$r" in *"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"*) pass "an Inno uninstaller's /SILENT becomes /VERYSILENT /SUPPRESSMSGBOXES /NORESTART (DOSBox-X)" ;; *) fail "Inno uninstall: $r" ;; esac
+r=$(inno_case "$EXE" uninst.exe /SILENT)
+case "$r" in *VERYSILENT*) fail "/VERYSILENT given to an uninstaller that is not Inno's: $r" ;; *"/SILENT"*) pass "...and not to one that is not Inno's" ;; *) fail "non-Inno /SILENT uninstall: $r" ;; esac
+r=$(inno_case "$T/mut-noinnoverysilent.exe" unins000.exe /SILENT)
+case "$r" in *VERYSILENT*) fail "NOINNOVERYSILENT not detected: $r" ;; *"/SILENT"*) pass "MUTANT NOINNOVERYSILENT leaves DOSBox-X's question waiting (gate catches it)" ;; *) fail "NOINNOVERYSILENT run: $r" ;; esac
 # a Chromium-family uninstaller ("setup.exe --uninstall": Vivaldi, Brave):
 # its "Are you sure?" waited for a click; --force-uninstall removes it quietly
 chromium_case() { # EXE -- what the uninstaller was asked

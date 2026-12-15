@@ -2009,6 +2009,33 @@ static BOOL uninstall_command(const WCHAR *needle, const WCHAR *quiet_args, WCHA
             add_switch(cmd, cch, L"--mode unattended");
 #endif
     }
+    /* an Inno Setup uninstaller (unins000.exe): its entry's quiet command is
+     * "unins000.exe /SILENT", which still shows the program's own questions
+     * -- DOSBox-X's "Do you want to keep the configuration file
+     * dosbox-x.conf?" waited for a click on the administrator's display and
+     * the store never finished. /VERYSILENT /SUPPRESSMSGBOXES /NORESTART are
+     * the switches winget gives Inno; an entry with no switch gets them too. */
+    if (cmd[0]) {
+        WCHAR file[MAX_PATH], args[MAX_PATH], *w;
+        const WCHAR *base;
+        split_command(cmd, file, args, MAX_PATH);
+        base = (base = wcsrchr(file, L'\\')) ? base + 1 : file;
+#ifndef SG_MUTANT_NOINNOVERYSILENT
+        if (!StrCmpNIW(base, L"unins", 5) && lstrlenW(base) == 12 && !StrCmpIW(base + 8, L".exe") &&
+            iswdigit(base[5]) && iswdigit(base[6]) && iswdigit(base[7]) && !StrStrIW(args, L"/VERYSILENT") &&
+            lstrlenW(cmd) + 48 < cch) {
+            if ((w = StrStrIW(cmd, L" /SILENT")) && (!w[8] || w[8] == L' ')) {
+                memmove(w + 12, w + 8, (lstrlenW(w + 8) + 1) * sizeof(WCHAR));
+                memcpy(w, L" /VERYSILENT", 12 * sizeof(WCHAR));
+            } else if (!quiet || !args[0])
+                add_switch(cmd, cch, L"/VERYSILENT");
+            if (StrStrIW(cmd, L"/VERYSILENT")) {
+                if (!StrStrIW(cmd, L"/SUPPRESSMSGBOXES")) add_switch(cmd, cch, L"/SUPPRESSMSGBOXES");
+                if (!StrStrIW(cmd, L"/NORESTART")) add_switch(cmd, cch, L"/NORESTART");
+            }
+        }
+#endif
+    }
     return cmd[0] != 0;
 }
 

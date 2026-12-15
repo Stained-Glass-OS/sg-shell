@@ -166,7 +166,9 @@ int wmain(int argc, WCHAR **argv)
         return 0;
     }
 
-    if (!_wcsicmp(base, L"uninst.exe")) {
+    /* (also under Inno Setup's name, unins000.exe: the Inno uninstall case) */
+    if (!_wcsicmp(base, L"uninst.exe") || (!_wcsnicmp(base, L"unins", 5) && lstrlenW(base) == 12 &&
+                                           !_wcsicmp(base + 8, L".exe"))) {
         const WCHAR *k = wcsstr(args, L"/key=");
         WCHAR ms[16];
         /* %SG_FAKE_HANDOFF% (ms): like Opera's, it hands off to a child and exits
