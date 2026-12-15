@@ -15,7 +15,7 @@
 #    name table says it, for each family -- winefonts-probe.c; and DirectWrite's again once the
 #    shell's FontSubstitutes and Replacements (theme/52-sg-fonts.reg) are in the prefix.
 #
-# Mutant: SG_MUTANT_WINEFONTS_KEEP_NAMES=1 makes the copies without renaming them (the files keep
+# Mutants: SG_MUTANT_WINEFONTS_KEEP_CFF=1 keeps the CFF outlines (1b). SG_MUTANT_WINEFONTS_KEEP_NAMES=1 makes the copies without renaming them (the files keep
 # Liberation/Cascadia/Inter names): DirectWrite still finds the families through the aliases, but
 # their files say "Cascadia Mono", "Liberation Sans"... -- as before the fix.
 set -u
@@ -65,6 +65,31 @@ if grep -q '^FAIL' "$T/files.txt"; then
 else
     pass "$n copies carry their Windows family names, version 1.0, no Reserved Font Name"
 fi
+
+# 1b. TrueType outlines (ledger i1542): Java 8's font engine lays out OpenType-CFF fonts whose units
+# per em are not 1000 at about twice their widths (Swing's "F i l e  E d i t"); Windows' fonts of
+# these names are TrueType. And the interface font Java reads from FontSubstitutes ("MS Shell Dlg 2")
+# is one of them, not the system's CFF Inter. Mutant SG_MUTANT_WINEFONTS_KEEP_CFF=1.
+python3 - "$T/fonts" "$T/list" <<'EOF' > "$T/outlines.txt"
+import sys
+from fontTools.ttLib import TTFont
+d, lst = sys.argv[1], sys.argv[2]
+for line in open(lst):
+    fname = line.split("\t")[0]
+    f = TTFont(d + "/" + fname, lazy=True)
+    ok = "glyf" in f and "CFF " not in f and f.sfntVersion == "\0\1\0\0"
+    print("%s %s: %s" % ("PASS" if ok else "FAIL", fname, "TrueType" if ok else "CFF outlines"))
+EOF
+if grep -q '^FAIL' "$T/outlines.txt"; then
+    grep '^FAIL' "$T/outlines.txt" | head -4; fail "$(grep -c '^FAIL' "$T/outlines.txt") copies have CFF outlines, not TrueType"
+else
+    pass "every copy has TrueType outlines (Java 8 lays them out right)"
+fi
+src=$(python3 -c "from fontTools.ttLib import TTFont; f=TTFont('/usr/share/fonts/opentype/inter/Inter-Regular.otf'); print(f['hmtx']['B'][0])")
+cpy=$(python3 -c "from fontTools.ttLib import TTFont; f=TTFont('$T/fonts/segoeui.ttf'); print(f['hmtx']['B'][0])")
+[ "$src" = "$cpy" ] && pass "the TrueType copy keeps Inter's advance widths ($cpy)" || fail "advance width of B: $cpy, Inter's $src"
+ms2=$(sed -n 's/^"MS Shell Dlg 2"="\(.*\)"\r*$/\1/p' "$HERE/theme/52-sg-fonts.reg")
+cut -f2 "$T/list" | grep -qx "$ms2" && pass "MS Shell Dlg 2 is one of the TrueType copies ($ms2)" || fail "MS Shell Dlg 2 is '$ms2', not a TrueType copy"
 
 # 2. the package: Wine's fonts directory, not fontconfig's
 if grep -q 'sg-wine-fonts.py debian/sg-shell/opt/wine-sg/share/wine/fonts' "$HERE/debian/rules" &&

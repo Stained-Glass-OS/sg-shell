@@ -134,6 +134,48 @@ def check(font, path, family):
         sys.exit("%s: family is %r, not %r" % (path, font["name"].getDebugName(1), family))
 
 
+def cff_to_glyf(font):
+    """CFF (cubic) outlines to TrueType (quadratic) ones, as fontTools' otf2ttf snippet does.
+
+    Our Inter-based copies ("Segoe UI"...) came from Inter's OpenType-CFF files. Java 8's font
+    engine, which many Windows programs bundle (Sweet Home 3D's), lays such a font out at about
+    twice its advance widths when its units per em are not 1000 (Inter's are 2048): Swing menus
+    and labels read "F i l e  E d i t" (ledger i1542). On Windows these names are TrueType
+    fonts, which Java lays out right. The advance widths are kept; the outlines are within half
+    a unit of the cubic ones."""
+    from fontTools.pens.cu2quPen import Cu2QuPen
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+    from fontTools.ttLib import newTable
+
+    order = font.getGlyphOrder()
+    glyphset = font.getGlyphSet()
+    glyphs = {}
+    for gname in order:
+        tt = TTGlyphPen(glyphset)
+        glyphset[gname].draw(Cu2QuPen(tt, 0.5, reverse_direction=True))
+        glyphs[gname] = tt.glyph()
+    font["loca"] = newTable("loca")
+    font["glyf"] = glyf = newTable("glyf")
+    glyf.glyphOrder = order
+    glyf.glyphs = glyphs
+    del font["CFF "]
+    if "VORG" in font:
+        del font["VORG"]
+    glyf.compile(font)
+    hmtx = font["hmtx"]
+    for gname, glyph in glyphs.items():
+        hmtx[gname] = (hmtx[gname][0], getattr(glyph, "xMin", 0))
+    maxp = font["maxp"] = newTable("maxp")
+    maxp.tableVersion = 0x00010000
+    maxp.maxZones, maxp.maxTwilightPoints, maxp.maxStorage = 1, 0, 0
+    maxp.maxFunctionDefs = maxp.maxInstructionDefs = maxp.maxStackElements = 0
+    maxp.maxSizeOfInstructions = maxp.maxComponentElements = 0
+    font["head"].glyphDataFormat = 0
+    post = font["post"]
+    post.formatType, post.extraNames, post.mapping, post.glyphOrder = 2.0, [], {}, order
+    font.sfntVersion = "\0\1\0\0"
+
+
 def make(entry, outdir):
     fname, src, wght, family, style, typo, psname, weight = entry
     font = TTFont(src)
@@ -143,6 +185,8 @@ def make(entry, outdir):
     for tag in ("STAT", "fvar", "gvar", "avar", "HVAR", "MVAR"):
         if tag in font:
             del font[tag]
+    if "CFF " in font and os.environ.get("SG_MUTANT_WINEFONTS_KEEP_CFF") != "1":
+        cff_to_glyf(font)
     if os.environ.get("SG_MUTANT_WINEFONTS_KEEP_NAMES") != "1":
         set_names(font, family, style, typo, psname)
         set_style(font, style, weight)

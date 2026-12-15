@@ -19,6 +19,12 @@ Windows Registry Editor Version 5.00
 ; ("Video and Audi" in XMedia Recode, ledger i1477). They are Liberation
 ; Sans (fonts-liberation, OFL), metric-compatible with Arial.
 ;
+; MS Shell Dlg 2 names "Segoe UI", our TrueType copy of Inter in Wine's
+; fonts directory (src/wine-fonts), not Inter itself: Java reads this value
+; for its interface font and opens that font's file, and Java 8 lays out
+; Inter's OpenType-CFF files at about twice their widths -- Swing menus and
+; labels read "F i l e  E d i t" (ledger i1542). GDI draws the same design.
+;
 ; Fonts documents ask for by name are Replacements: metric-compatible open
 ; fonts, used only while the real font is absent, so installing the real one
 ; wins and text laid out for it keeps its line breaks.
@@ -44,7 +50,7 @@ Windows Registry Editor Version 5.00
 "Segoe UI Semilight"="Inter Light"
 "Segoe UI Black"="Inter Black"
 "MS Shell Dlg"="Liberation Sans"
-"MS Shell Dlg 2"="Inter"
+"MS Shell Dlg 2"="Segoe UI"
 "Tahoma"="Inter"
 "MS Sans Serif"="Inter"
 "Microsoft Sans Serif"="Liberation Sans"

@@ -1,3 +1,27 @@
+sg-shell (0.1.0-373) unstable; urgency=medium
+
+  * Fonts: Swing programs' text is no longer drawn letter-spaced
+    ("F i l e  E d i t" in Sweet Home 3D's menus, tree and buttons; ledger
+    i1542). Java 8's font engine, which many Windows programs bundle, lays
+    out OpenType-CFF fonts whose units per em are not 1000 (Inter's are
+    2048) at about twice their widths. Two fixes:
+    - The "Segoe UI" copies in Wine's fonts directory now carry TrueType
+      outlines (converted from Inter's CFF, advance widths kept), as
+      Windows' fonts of that name do.
+    - FontSubstitutes "MS Shell Dlg 2", which Java reads for its interface
+      font, names "Segoe UI" (the TrueType copy) instead of Inter.
+    GDI draws the same design. It was not 0.1.0-369's MS Shell Dlg mapping:
+    with the old fonts, the spacing came and went with whether Inter's
+    files were listed in the Fonts registry key. QA VM next77: Sweet Home
+    3D (Java 8) menus, tree, ruler and buttons are right. A Temurin 8 Swing
+    and AWT window and Logisim-evolution (Java 21 Swing) are right.
+    mRemoteNG (WinForms), Notepad and File Explorer are unchanged.
+    winefonts-check.sh checks TrueType outlines, Inter's widths and
+    MS Shell Dlg 2 (mutant SG_MUTANT_WINEFONTS_KEEP_CFF=1); dlgfont-check
+    passes.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Tue, 15 Dec 2026 05:27:08 -0800
+
 sg-shell (0.1.0-372) unstable; urgency=medium
 
   * Store: UltraVNC Viewer (381). Only the viewer is installed
