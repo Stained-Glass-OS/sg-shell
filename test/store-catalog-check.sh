@@ -58,6 +58,9 @@ awk '/^\[/ {sec=$0} sec ~ /Apps\\154\]/' "$CAT" | grep -q '^"SettingsFile"="%APP
 for id in Famatech.AdvancedIPScanner angryziber.AngryIPScanner subhra74.XtremeDownloadManager; do
     grep -qx "\"Source\"=\"winget:$id\"" "$CAT" && pass "the Store offers $id" || fail "the Store does not offer $id"
 done
+# UltraVNC: the viewer only (wine-sg 8470 fixed its loop, i1516), never the server
+awk '/^\[/ {sec=$0} sec ~ /Apps\\381\]/' "$CAT" | grep -q '^"InstallArgs"=".*/TYPE=viewer /COMPONENTS=UltraVNC_Viewer"$' \
+    && pass "the Store installs UltraVNC's viewer only" || fail "UltraVNC is not limited to its viewer"
 # IrfanView's uninstaller asks "Do you really want to uninstall?" and says "uninstalled" in boxes
 # unless it is given /silent: the Store waited on it (apps13 walk 2026-11-30)
 awk '/^\[/ {sec=$0} sec ~ /Apps\\25\]/' "$CAT" | grep -q '^"UninstallArgs"="/silent"$' \

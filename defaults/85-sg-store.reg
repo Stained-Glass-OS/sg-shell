@@ -6210,6 +6210,19 @@ Windows Registry Editor Version 5.00
 "License"="Open source (GPL-2.0)"
 "Homepage"="https://xtremedownloadmanager.com/"
 
+[HKEY_LOCAL_MACHINE\Software\Stained Glass\Store\Apps\381]
+"Name"="UltraVNC Viewer"
+"Publisher"="uvnc bvba"
+"Description"="See and control another computer over the network (VNC)."
+"Category"="Internet"
+"Colour"=dword:00283593
+"Tier"="windows"
+"Source"="winget:uvncbvba.UltraVNC"
+"DetectName"="UltraVNC"
+"InstallArgs"="/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /TYPE=viewer /COMPONENTS=UltraVNC_Viewer"
+"License"="Open source (GPL-3.0)"
+"Homepage"="https://uvnc.com/"
+
 ; App package frameworks Windows comes with, which app packages' winget
 ; manifests leave out: when PackageManager says one is missing (0x80073CF3,
 ; "Provide the framework NAME"), the store installs its winget package and
