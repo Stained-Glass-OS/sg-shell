@@ -619,6 +619,11 @@ test-icons-font:
 test-winefonts:
 	@sh test/winefonts-check.sh; rc=$$?; [ $$rc -eq 77 ] && exit 0 || exit $$rc
 
+# The dialog font names are Liberation Sans, Microsoft Sans Serif's widths (i1477: cut labels).
+.PHONY: test-dlgfont
+test-dlgfont:
+	@sh test/dlgfont-check.sh; rc=$$?; [ $$rc -eq 77 ] && exit 0 || exit $$rc
+
 # "Segoe UI Symbol" is Symbola for GDI and GDI+ (WinDirStat's toolbar icons).
 .PHONY: test-symbol-font
 test-symbol-font:

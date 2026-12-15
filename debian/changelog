@@ -1,3 +1,14 @@
+sg-shell (0.1.0-369) unstable; urgency=medium
+
+  * Fonts: MS Shell Dlg and Microsoft Sans Serif are Liberation Sans
+    (Microsoft Sans Serif's widths, as on Windows), not Inter: dialogs
+    without DS_SHELLFONT and .NET WinForms programs are laid out for them,
+    and Inter's ~11% wider text was cut in fixed-size controls (i1477:
+    XMedia Recode's "Video and Audi"). Segoe UI, MS Shell Dlg 2 and Tahoma
+    stay Inter. Gate test/dlgfont-check.sh.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 14 Dec 2026 22:56:37 -0800
+
 sg-shell (0.1.0-368) unstable; urgency=medium
 
   * Store: an Inno Setup uninstaller (unins000.exe) runs with /VERYSILENT

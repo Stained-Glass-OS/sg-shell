@@ -8,9 +8,16 @@ Windows Registry Editor Version 5.00
 ;
 ; The interface font is Segoe UI 9 pt, as on Windows 10, in the window
 ; metrics below (LOGFONTW; -12 is 9 pt at 96 DPI). Segoe UI itself is not
-; ours to ship, so its name -- and the dialog font names MS Shell Dlg, MS
-; Shell Dlg 2 and Tahoma (Wine's own Tahoma is hinted for bitmap-like
-; rendering) -- are substituted with Inter (fonts-inter, OFL).
+; ours to ship, so its name -- and the dialog font names MS Shell Dlg 2 and
+; Tahoma (Wine's own Tahoma is hinted for bitmap-like rendering) -- are
+; substituted with Inter (fonts-inter, OFL).
+;
+; MS Shell Dlg and Microsoft Sans Serif are Microsoft Sans Serif on
+; Windows, the font dialogs without DS_SHELLFONT and every .NET WinForms
+; program (its default font) are laid out for; its widths are Arial's.
+; Inter is about 11% wider, and fixed-size controls cut their labels
+; ("Video and Audi" in XMedia Recode, ledger i1477). They are Liberation
+; Sans (fonts-liberation, OFL), metric-compatible with Arial.
 ;
 ; Fonts documents ask for by name are Replacements: metric-compatible open
 ; fonts, used only while the real font is absent, so installing the real one
@@ -36,11 +43,11 @@ Windows Registry Editor Version 5.00
 "Segoe UI Light"="Inter Light"
 "Segoe UI Semilight"="Inter Light"
 "Segoe UI Black"="Inter Black"
-"MS Shell Dlg"="Inter"
+"MS Shell Dlg"="Liberation Sans"
 "MS Shell Dlg 2"="Inter"
 "Tahoma"="Inter"
 "MS Sans Serif"="Inter"
-"Microsoft Sans Serif"="Inter"
+"Microsoft Sans Serif"="Liberation Sans"
 ; .NET programs make fonts of these by name (GDI+ finds them only so):
 ; AmbirScan's Verdana was "not found"
 "Verdana"="Inter"
