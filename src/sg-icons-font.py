@@ -11,12 +11,23 @@ maps the two font names to it.
 
 The glyphs are original: plain geometric strokes, about 1 px at the 10 px
 the caption buttons use (a 1000-unit em, 100-unit strokes).
+
+Every other icon-font code point that has a standard Unicode stand-in
+(src/icon-standins.txt: Save is U+21E9, Delete U+232B, Setting U+2699 ...)
+gets that character's glyph from Symbola (fonts-symbola: "free for any use;
+they may be opened, edited, modified, regenerated, packaged and
+redistributed"), scaled to the em and centred: WPF programs (MyMoney.Net's
+toolbar) and others that draw with the icon font by name showed empty boxes
+for them (ledger i1478). The hand-drawn glyphs above win where both exist.
 """
 import math
+import os
 import sys
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.pens.boundsPen import BoundsPen
 
 UPM = 1000
 ASC, DESC = 875, -125
@@ -188,12 +199,64 @@ GLYPHS = {
 }
 
 
-def build(out):
-    order = [".notdef", "space"] + [name for name, _ in GLYPHS.values()]
+HERE = os.path.dirname(os.path.abspath(__file__))
+STANDIN_FONT = "/usr/share/fonts/truetype/ancient-scripts/Symbola_hint.ttf"
+
+
+def standins(path=None):
+    """(code point, glyph name, stand-in character) for the icon-font code points we do not draw"""
+    out = []
+    path = path or os.path.join(HERE, "icon-standins.txt")
+    for line in open(path, encoding="utf-8"):
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, code, ch = line.split()[:3]
+        code = int(code, 16)
+        if code not in GLYPHS:
+            out.append((code, "si%04X" % code, int(ch, 16)))
+    return out
+
+
+def standin_glyphs(font_path):
+    """TrueType glyphs of the stand-in characters, from FONT_PATH, scaled to our em and centred"""
+    from fontTools.ttLib import TTFont
+    if os.environ.get("SG_MUTANT_ICONS_NO_STANDINS") == "1" or not os.path.exists(font_path):
+        return {}
+    src = TTFont(font_path)
+    cmap, gs = src.getBestCmap(), src.getGlyphSet()
+    scale = UPM / src["head"].unitsPerEm
+    out = {}
+    for code, name, ch in standins():
+        if ch not in cmap:
+            continue
+        g = gs[cmap[ch]]
+        bp = BoundsPen(gs)
+        g.draw(bp)
+        if not bp.bounds:
+            continue
+        x0, y0, x1, y1 = bp.bounds
+        w, h = (x1 - x0) * scale, (y1 - y0) * scale
+        # fit within the em box (a little margin), centred horizontally on the 1000-unit advance
+        fit = min(1.0, 900 / max(w, 1), (HI - LO - 50) / max(h, 1))
+        s = scale * fit
+        dx = (UPM - (x1 - x0) * s) / 2 - x0 * s
+        dy = 0
+        if y1 * s > HI or y0 * s < LO:      # too tall for where it sits: centre it vertically
+            dy = (HI + LO) / 2 - (y0 + y1) / 2 * s
+        pen = TTGlyphPen(None)
+        g.draw(TransformPen(pen, (s, 0, 0, s, dx, dy)))
+        out[code] = (name, pen.glyph())
+    return out
+
+
+def build(out, standin_font=STANDIN_FONT):
+    extra = standin_glyphs(standin_font)
+    order = [".notdef", "space"] + [name for name, _ in GLYPHS.values()] + [n for n, _ in extra.values()]
     fb = FontBuilder(UPM, isTTF=True)
     fb.setupGlyphOrder(order)
     cmap = {0x20: "space"}
     cmap.update({cp: name for cp, (name, _) in GLYPHS.items()})
+    cmap.update({cp: name for cp, (name, _) in extra.items()})
     fb.setupCharacterMap(cmap)
     glyphs, metrics = {}, {}
     pen = TTGlyphPen(None)
@@ -205,6 +268,9 @@ def build(out):
         pen = TTGlyphPen(None)
         draw(pen)
         glyphs[name] = pen.glyph()
+        metrics[name] = (1000, 0)
+    for name, glyph in extra.values():
+        glyphs[name] = glyph
         metrics[name] = (1000, 0)
     fb.setupGlyf(glyphs)
     for name in glyphs:
@@ -221,7 +287,8 @@ def build(out):
         "fullName": "Stained Glass Icons",
         "psName": "StainedGlassIcons-Regular",
         "version": "Version 1.0",
-        "copyright": "Copyright 2026 Stained Glass OS contributors",
+        "copyright": "Copyright 2026 Stained Glass OS contributors; stand-in glyphs from Symbola, "
+                     "copyright 2007-2015 George Douros (free for any use)",
         "licenseDescription": "SIL Open Font License 1.1",
     })
     fb.setupOS2(sTypoAscender=ASC, sTypoDescender=DESC, sTypoLineGap=0,
@@ -233,4 +300,7 @@ def build(out):
 
 
 if __name__ == "__main__":
-    build(sys.argv[1] if len(sys.argv) > 1 else "StainedGlassIcons.ttf")
+    if len(sys.argv) > 2 and not os.path.exists(sys.argv[2]):
+        sys.exit("sg-icons-font.py: no stand-in font at %s (fonts-symbola)" % sys.argv[2])
+    build(sys.argv[1] if len(sys.argv) > 1 else "StainedGlassIcons.ttf",
+          sys.argv[2] if len(sys.argv) > 2 else STANDIN_FONT)

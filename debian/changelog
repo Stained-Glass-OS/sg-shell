@@ -1,3 +1,15 @@
+sg-shell (0.1.0-371) unstable; urgency=medium
+
+  * Stained Glass Icons: every icon-font code point with a standard
+    stand-in character (src/icon-standins.txt, 254 of them: Save, Download,
+    Delete, Setting, the Symbol values ...) carries that character's glyph
+    from Symbola, scaled to the em and centred. WPF programs drawing with
+    "Segoe MDL2 Assets" by name showed empty boxes (i1478: MyMoney.Net's
+    toolbar). fonts-symbola is a build dependency. Gate
+    test/icons-font-check.sh (mutant SG_MUTANT_ICONS_NO_STANDINS=1).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Tue, 15 Dec 2026 04:09:37 -0800
+
 sg-shell (0.1.0-370) unstable; urgency=medium
 
   * Remote Desktop Connection: when a connection fails or ends, it says why,

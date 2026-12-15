@@ -89,7 +89,8 @@ override_dh_auto_install:
 	# The shell's icon font (caption buttons of Windows 10/11-era programs):
 	# drawn by src/sg-icons-font.py; theme/52-sg-fonts.reg maps names to it.
 	install -d debian/sg-shell/usr/share/fonts/truetype/stained-glass
-	python3 src/sg-icons-font.py debian/sg-shell/usr/share/fonts/truetype/stained-glass/StainedGlassIcons.ttf
+	python3 src/sg-icons-font.py debian/sg-shell/usr/share/fonts/truetype/stained-glass/StainedGlassIcons.ttf \
+		/usr/share/fonts/truetype/ancient-scripts/Symbola_hint.ttf
 	# The fonts Windows programs ask for by name (Arial, Courier New, Consolas, Segoe UI...) as
 	# open metric-compatible fonts renamed to them (ledger i1134; src/wine-fonts): in Wine's own
 	# fonts directory only, so Linux programs keep the fonts' real names

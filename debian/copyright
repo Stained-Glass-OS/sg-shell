@@ -5,6 +5,18 @@ Files: *
 Copyright: 2026 David Hamner and the Stained Glass OS contributors
 License: AGPL-3.0-or-later
 
+Files: src/sg-icons-font.py src/icon-standins.txt
+Comment: The package's /usr/share/fonts/truetype/stained-glass/StainedGlassIcons.ttf
+ is generated at build time: its caption-button glyphs are drawn by
+ sg-icons-font.py; the glyphs at the other icon-font code points are the
+ stand-in characters' glyphs from Debian's fonts-symbola (Symbola,
+ Copyright 2007-2015 George Douros: "Fonts are free for any use; they may be
+ opened, edited, modified, regenerated, packaged and redistributed"),
+ scaled and moved. icon-standins.txt lists code points and names (factual
+ identity data) and our choice of stand-in characters.
+Copyright: 2026 David Hamner and the Stained Glass OS contributors
+License: AGPL-3.0-or-later
+
 Files: src/wine-fonts/sg-wine-fonts.py
 Comment: The package's /opt/wine-sg/share/wine/fonts/*.ttf are generated at
  build time from Debian's fonts-liberation (Liberation Sans, Serif, Mono),
