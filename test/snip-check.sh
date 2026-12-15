@@ -13,6 +13,7 @@
 #     with the snip's pixels and the stroke, in the Save As dialog
 #   - full screen mode, window mode (exactly the window), free-form mode (the
 #     shape's box, white outside it)
+#   - Win+Shift+S with that editor still open starts a new screen clip (GitHub #45)
 #   - the Snipping Tool window: New, a snip into the editor
 #   - the ms-screenclip: URI starts a screen clip
 #
@@ -210,6 +211,19 @@ else fail "nothing saved (dump: $(D saved))"; fi
 [ -d "$WINEPREFIX/drive_c/users/$USER/Pictures/Screenshots" ] && pass "Pictures\\Screenshots is the default folder" \
     || fail "no Pictures\\Screenshots folder"
 case "$(D window_title)" in "snip-saved.png - Snipping Tool") pass "the title names the file" ;; *) fail "title: $(D window_title)" ;; esac
+# Win+Shift+S again while that Snipping Tool (opened from the toast) is still open: a new screen clip
+# starts at once, as on Windows, where several Snipping Tool windows can be open (GitHub #45: nothing
+# happened until it was closed)
+clip snippingtool.exe /clip
+if wait_state overlay 10; then pass "Win+Shift+S with a Snipping Tool open starts a new screen clip (GitHub #45)"
+else fail "no new screen clip while a Snipping Tool is open (GitHub #45): $(D state)"; fi
+sleep 0.3
+# its close button (a hotkey's program gets the foreground; one started from here does not, so no Escape)
+# shellcheck disable=SC2046
+click $(centre "$(D overlay_button_close)")
+wait_state cancelled 10 || fail "the new screen clip did not close: $(D state)"
+sleep 0.5
+P windows | grep -q SgSnippingTool && pass "the open Snipping Tool stays" || fail "the open Snipping Tool went away"
 P close SgSnippingTool
 i=0; while P windows | grep -q SgSnippingTool && [ $i -lt 20 ]; do sleep 0.25; i=$((i + 1)); done
 

@@ -1118,6 +1118,18 @@ static void pen_save(void)
 }
 
 static BOOL g_clip_only;               /* started with /clip: no window until the toast is clicked */
+static HANDLE g_clip_once;             /* held while this process's screen clip overlay is up */
+
+/* The screen clip is over (snipped or cancelled): Win+Shift+S may start the next one at once, while
+ * this snip's toast or its Snipping Tool window are still up -- as on Windows, where any number of
+ * Snipping Tool windows can be open (GitHub #45: the lock was held as long as the editor the toast
+ * opened, so Win+Shift+S did nothing until it was closed). */
+static void clip_unlock(void)
+{
+#ifndef SG_MUTANT_CLIP_HOLDS_LOCK
+    if (g_clip_once) { CloseHandle(g_clip_once); g_clip_once = NULL; }
+#endif
+}
 static void toast_show(IMG *im);
 static void editor_show_picture(void);
 
@@ -1804,6 +1816,7 @@ static void snip_into_editor(IMG *res)
 
 static void snip_to_clipboard(IMG *res)
 {
+    clip_unlock();
     if (!res) { set_state(L"cancelled"); PostQuitMessage(0); return; }
     g_last_w = res->w; g_last_h = res->h;
     to_clipboard(NULL, res);
@@ -2012,7 +2025,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     int argc, i, mode = M_RECT;
     LPWSTR *argv;
     const WCHAR *file = NULL;
-    HANDLE once = NULL;
     sgm_dark = sg_apps_dark();   /* the toast and the clip bar too */
 
     (void)prev; (void)cmdline; (void)show;
@@ -2056,8 +2068,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
 
     if (g_clip_only)
     {
-        /* one screen clip at a time: Win+Shift+S pressed twice does not stack overlays */
-        once = CreateMutexW(NULL, TRUE, L"Local\\StainedGlassScreenClip");
+        /* one screen clip at a time: Win+Shift+S pressed twice does not stack overlays (the lock
+         * goes as soon as the overlay does: clip_unlock) */
+        g_clip_once = CreateMutexW(NULL, TRUE, L"Local\\StainedGlassScreenClip");
         if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
         if (!start_overlay(mode, snip_to_clipboard)) return 1;
     }
@@ -2097,6 +2110,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    if (once) CloseHandle(once);
+    clip_unlock();
     return 0;
 }

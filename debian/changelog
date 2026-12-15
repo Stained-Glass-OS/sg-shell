@@ -1,3 +1,20 @@
+sg-shell (0.1.0-374) unstable; urgency=medium
+
+  * Snipping Tool: Win+Shift+S starts a new screen clip while a Snipping
+    Tool window is open (GitHub #45). The screen clip held its "one clip at
+    a time" lock for as long as its process lived -- and the Snipping Tool
+    window its toast opens is that same process -- so Win+Shift+S did
+    nothing until that window was closed, and nothing while the toast was
+    up. The lock now goes as soon as the overlay does (snipped or
+    cancelled): pressing Win+Shift+S twice still never stacks two overlays,
+    and any number of Snipping Tool windows can be open, as on Windows.
+    QA VM: a snip, its toast opened the editor, Win+Shift+S over it starts
+    a second clip. snip-check.sh: "Win+Shift+S with a Snipping Tool open
+    starts a new screen clip (GitHub #45)" (mutant
+    -DSG_MUTANT_CLIP_HOLDS_LOCK fails it).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Tue, 15 Dec 2026 14:07:30 -0800
+
 sg-shell (0.1.0-373) unstable; urgency=medium
 
   * Fonts: Swing programs' text is no longer drawn letter-spaced
