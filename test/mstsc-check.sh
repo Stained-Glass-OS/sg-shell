@@ -189,6 +189,35 @@ took=$(( $(date +%s) - start ))
 if [ -f "$T/Remote Tools/slow.txt" ] && [ "$took" -ge 4 ]; then pass "mstsc returned when the client ended (${took} s)"
 else fail "mstsc returned after ${took} s, the client $( [ -f "$T/Remote Tools/slow.txt" ] && echo done || echo 'still running')"; fi
 
+echo "== why a connection ended, in mstsc's words (i1518)"
+# a stand-in client says on its standard error what FreeRDP's does, and exits as it would; sg-rdp-connect
+# writes the session's .status and sg-mstsc tells it (SG_MSTSC_TEST: on its output, "MESSAGE ...")
+ends() {   # ends EXIT LOGLINE... -> what sg-mstsc says
+    code=$1; shift
+    { echo '#!/bin/sh'; for l in "$@"; do printf "echo '%s' >&2\n" "$l"; done; echo "exit $code"; } > "$T/Remote Tools/end client"
+    chmod +x "$T/Remote Tools/end client"
+    SG_MSTSC_TEST=1 SG_RDP_CLIENT="\\\\?\\unix$(printf '%s' "$T/Remote Tools/end client" | tr / '\\\\')" \
+        timeout 60 wine "$EXE" /v:server.sgtest.lan 2>/dev/null | tr -d '\r' | sed -n 's/^MESSAGE //p' | head -n 1
+}
+m=$(ends 131 '[INFO][com.freerdp.channels.drdynvc.client] - [dvcman_load_addin]: Loading Dynamic Virtual Channel rdpgfx' \
+    '[ERROR][com.freerdp.core] - [rdp_set_error_info]: ERRINFO_SERVER_FRESH_CREDENTIALS_REQUIRED [0x0001000A]' \
+    '[ERROR][com.freerdp.core] - [transport_read_layer]: ERRCONNECT_CONNECT_TRANSPORT_FAILED [0x0002000D]')
+[ "$m" = "The logon attempt failed" ] && pass "a refused password: \"The logon attempt failed\"" || fail "refused password: '$m'"
+m=$(ends 131 '[ERROR][com.freerdp.core] - [rdp_set_error_info]: ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES [0x00010009]')
+case "$m" in "The connection was denied because the user account is not authorized for remote login.") pass "an account with no remote sign-in: not authorized" ;; *) fail "not authorized: '$m'" ;; esac
+m=$(ends 140 '[ERROR][com.freerdp.core] - [freerdp_tcp_is_hostname_resolvable]: ERRCONNECT_DNS_NAME_NOT_FOUND [0x00020005]')
+case "$m" in "Remote Desktop can't find the computer \"server.sgtest.lan\""*) pass "a name not found: can't find the computer" ;; *) fail "name not found: '$m'" ;; esac
+m=$(ends 147 '[ERROR][com.freerdp.core] - [transport_default_write]: ERRCONNECT_CONNECT_TRANSPORT_FAILED [0x0002000D]')
+case "$m" in "Remote Desktop can't connect to the remote computer"*) pass "nothing answers: can't connect" ;; *) fail "can't connect: '$m'" ;; esac
+m=$(ends 131 '[INFO][com.freerdp.channels.drdynvc.client] - [dvcman_load_addin]: Loading Dynamic Virtual Channel rdpgfx' \
+    '[INFO][com.freerdp.client.common] - [client_auto_reconnect_ex]: Network disconnect!')
+# (its first line: the message goes on, after an empty line, "The connection to the remote computer was lost")
+case "$m" in "Your Remote Desktop Services session has ended.") pass "a session that drops: the connection was lost" ;; *) fail "dropped: '$m'" ;; esac
+m=$(ends 11 '[INFO][com.freerdp.channels.drdynvc.client] - [dvcman_load_addin]: Loading Dynamic Virtual Channel rdpgfx')
+[ -z "$m" ] && pass "a session the person closed: nothing to say" || fail "closed by the person: '$m'"
+m=$(ends 0 '[INFO][com.freerdp.core] - [rdp_print_errinfo]: ERRINFO_LOGOFF_BY_USER (0x0000000C)')
+[ -z "$m" ] && pass "a remote sign-out: nothing to say" || fail "signed out: '$m'"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "RESULT: PASS"; else echo "RESULT: FAIL"; fi
 exit "$FAILED"

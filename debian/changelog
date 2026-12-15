@@ -1,3 +1,23 @@
+sg-shell (0.1.0-370) unstable; urgency=medium
+
+  * Remote Desktop Connection: when a connection fails or ends, it says why,
+    in Windows' words (ledger i1518):
+    - "The logon attempt failed"
+    - "...not authorized for remote login"
+    - "Remote Desktop can't find the computer"
+    - "Remote Desktop can't connect to the remote computer for one of these
+      reasons"
+    - "Your Remote Desktop Services session has ended" (connection lost,
+      another user connected, idle limit, ended by the administrator)
+    It stays quiet when the person closes the session or signs out.
+    sg-rdp-connect writes the client's exit code and its last
+    ERRINFO_/ERRCONNECT_ names to the session's .status file. sg-mstsc
+    follows every connection, including one started from the dialog. The
+    dialog steps aside while the session runs and comes back after a
+    failure. Gate mstsc-check.sh (mutant SG_MUTANT_MSTSC_NO_END_MESSAGE).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 14 Dec 2026 23:00:11 -0800
+
 sg-shell (0.1.0-369) unstable; urgency=medium
 
   * Fonts: MS Shell Dlg and Microsoft Sans Serif are Liberation Sans

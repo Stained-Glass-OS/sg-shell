@@ -12,7 +12,12 @@
 # --session FILE (sg-shell -282): FILE, in the same directory, exists while the
 # client runs. Like mstsc, a connection from the command line lasts as long as
 # its session -- programs that start mstsc watch it -- and Wine gives a Windows
-# program no handle for a native one, so sg-mstsc watches this file.
+# program no handle for a native one, so sg-mstsc watches this file. When the
+# client exits, FILE.status says why (i1518): "rc=" its exit code, "errinfo="
+# the last ERRINFO_ in its log (what the server said: Set Error Info),
+# "errconnect=" the last ERRCONNECT_, "connected=1" if the session got going
+# (its channels were loaded). sg-mstsc reads it and tells the person, in
+# Remote Desktop Connection's words. The log itself is not kept.
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -u
@@ -35,15 +40,28 @@ shift
 if [ "$pwfile" != - ]; then
     in_runtime_dir "$pwfile" || { echo "sg-rdp-connect: the password file must be in XDG_RUNTIME_DIR" >&2; exit 2; }
 fi
+log=/dev/null
 if [ -n "$session" ]; then
-    ( umask 077; : > "$session" ) || exit 2
-    trap 'rm -f "$session"' EXIT
+    log=$session.log
+    ( umask 077; : > "$session"; : > "$log" ) || exit 2
+    trap 'rm -f "$session" "$log"' EXIT
     trap 'exit 1' HUP INT TERM
 fi
 if [ "$pwfile" = - ]; then
-    "$@"
+    "$@" 2>>"$log"
+    rc=$?
 else
     pw=$(cat "$pwfile" 2>/dev/null)
     rm -f "$pwfile"
-    printf '%s\n' "$pw" | "$@" /from-stdin:force
+    printf '%s\n' "$pw" | "$@" /from-stdin:force 2>>"$log"
+    rc=$?       # a pipeline's status is its last command's: the client's
 fi
+if [ -n "$session" ]; then
+    {
+        echo "rc=$rc"
+        echo "errinfo=$(grep -o 'ERRINFO_[A-Z_]*' "$log" | grep -v '^ERRINFO_SUCCESS$' | tail -n 1)"
+        echo "errconnect=$(grep -o 'ERRCONNECT_[A-Z_]*' "$log" | tail -n 1)"
+        if grep -q 'Loading Dynamic Virtual Channel' "$log"; then echo connected=1; else echo connected=0; fi
+    } > "$session.status.tmp" 2>/dev/null && mv -f "$session.status.tmp" "$session.status"
+fi
+exit "${rc:-1}"

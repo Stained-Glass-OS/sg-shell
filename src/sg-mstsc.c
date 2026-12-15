@@ -35,6 +35,7 @@
 #include <windows.h>
 #include <wincred.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 
@@ -442,6 +443,133 @@ static void wait_session(const WCHAR *win_path)
     while (GetFileAttributesW(win_path) != INVALID_FILE_ATTRIBUTES) Sleep(500);
 }
 
+/* Why a connection ended, in mstsc's words (ledger i1518): sg-rdp-connect writes <session>.status
+ * when the client exits -- its exit code, the last ERRINFO_ (what the server said: Set Error Info)
+ * and ERRCONNECT_ (what went wrong connecting) in its log, and whether the session got going.
+ * A refused sign-in, a name that is not found, a computer that does not answer and a connection
+ * lost are told as Windows' Remote Desktop Connection tells them; a session the person or the
+ * server ended normally is not. Returns FALSE when it told of a failure. */
+static HWND g_dialog;
+
+static BOOL token_is(const char *line, const char *key, const char *const *values)
+{
+    size_t kl = strlen(key);
+    if (strncmp(line, key, kl) || line[kl] != '=') return FALSE;
+    for (; *values; values++) if (!strcmp(line + kl + 1, *values)) return TRUE;
+    return FALSE;
+}
+
+static const WCHAR *end_message(const char *status, const WCHAR *host, WCHAR *buf, size_t cap)
+{
+    static const char *const logon[] = { "ERRINFO_SERVER_FRESH_CREDENTIALS_REQUIRED", "ERRCONNECT_LOGON_FAILURE",
+        "ERRCONNECT_WRONG_PASSWORD", "ERRCONNECT_AUTHENTICATION_FAILED", "ERRCONNECT_NO_OR_MISSING_CREDENTIALS",
+        "ERRCONNECT_CONNECT_ACCOUNT_DISABLED", "ERRCONNECT_ACCOUNT_DISABLED", NULL };
+    static const char *const denied[] = { "ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES", "ERRCONNECT_INSUFFICIENT_PRIVILEGES",
+        "ERRCONNECT_LOGON_TYPE_NOT_GRANTED", "ERRCONNECT_ACCESS_DENIED", "ERRCONNECT_ACCOUNT_RESTRICTION", NULL };
+    static const char *const locked[] = { "ERRCONNECT_ACCOUNT_LOCKED_OUT", NULL };
+    static const char *const expired[] = { "ERRCONNECT_PASSWORD_EXPIRED", "ERRCONNECT_PASSWORD_MUST_CHANGE",
+        "ERRCONNECT_PASSWORD_CERTAINLY_EXPIRED", "ERRCONNECT_ACCOUNT_EXPIRED", NULL };
+    static const char *const dns[] = { "ERRCONNECT_DNS_NAME_NOT_FOUND", "ERRCONNECT_DNS_ERROR", NULL };
+    static const char *const other[] = { "ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION", NULL };
+    static const char *const idle[] = { "ERRINFO_IDLE_TIMEOUT", NULL };
+    static const char *const admin[] = { "ERRINFO_RPC_INITIATED_DISCONNECT", "ERRINFO_SERVER_DENIED_CONNECTION", NULL };
+    static const char *const normal[] = { "ERRINFO_LOGOFF_BY_USER", "ERRINFO_RPC_INITIATED_LOGOFF",
+        "ERRINFO_RPC_INITIATED_DISCONNECT_BYUSER", NULL };
+    const char *line = status, *next;
+    char cur[160];
+    int rc = -1, connected = 0, kind = 0;   /* 1 logon, 2 denied, 3 locked, 4 expired, 5 dns, 6 other, 7 idle, 8 admin, 9 normal */
+
+    for (; line && *line; line = next)
+    {
+        size_t n;
+        next = strchr(line, '\n');
+        n = next ? (size_t)(next - line) : strlen(line);
+        if (next) next++;
+        if (n >= sizeof(cur)) continue;
+        memcpy(cur, line, n); cur[n] = 0;
+        if (!strncmp(cur, "rc=", 3)) rc = atoi(cur + 3);
+        else if (!strcmp(cur, "connected=1")) connected = 1;
+        else if (!kind || !strncmp(cur, "errinfo=", 8))   /* what the server said wins */
+        {
+            if (token_is(cur, "errinfo", logon) || token_is(cur, "errconnect", logon)) kind = 1;
+            else if (token_is(cur, "errinfo", denied) || token_is(cur, "errconnect", denied)) kind = 2;
+            else if (token_is(cur, "errconnect", locked)) kind = 3;
+            else if (token_is(cur, "errconnect", expired)) kind = 4;
+            else if (token_is(cur, "errconnect", dns)) kind = 5;
+            else if (token_is(cur, "errinfo", other)) kind = 6;
+            else if (token_is(cur, "errinfo", idle)) kind = 7;
+            else if (token_is(cur, "errinfo", admin)) kind = 8;
+            else if (token_is(cur, "errinfo", normal)) kind = 9;
+        }
+    }
+    switch (kind)
+    {
+    case 1: return L"The logon attempt failed";
+    case 2: return L"The connection was denied because the user account is not authorized for remote login.";
+    case 3: return L"As a security precaution, the user account has been locked because there were too many logon "
+                   L"attempts or password change attempts. Wait a while before trying again, or contact your system "
+                   L"administrator or technical support.";
+    case 4: return L"The password for this account has expired or must be changed before you can sign in. Sign in at "
+                   L"the remote computer to change it.";
+    case 5:
+        swprintf(buf, cap, L"Remote Desktop can't find the computer \"%ls\". This might mean that \"%ls\" does not belong "
+                 L"to the specified network. Verify the computer name and domain that you are trying to connect to.", host, host);
+        return buf;
+    case 6: return L"Your Remote Desktop Services session has ended. Another user connected to the remote computer, so "
+                   L"your connection was lost. Try connecting again, or contact your network administrator or technical "
+                   L"support group.";
+    case 7: return L"The remote session was disconnected because the session's idle time limit was reached. Try "
+                   L"connecting again.";
+    case 8: return L"Your Remote Desktop Services session has ended, possibly for one of the following reasons:\n\n"
+                   L"The administrator has ended the session.\nAn error occurred while the connection was being "
+                   L"established.\nA network problem occurred.";
+    case 9: return NULL;
+    }
+    /* the client's own exit: the person closed it, or the remote side signed out */
+    if (rc == 0 || rc == 1 || rc == 2 || rc == 11 || rc == 12 || rc < 0) return NULL;
+    if (connected)
+        return L"Your Remote Desktop Services session has ended.\n\nThe connection to the remote computer was lost, "
+               L"possibly due to network connectivity problems. Try connecting to the remote computer again. If the "
+               L"problem continues, contact your network administrator or technical support.";
+    return L"Remote Desktop can't connect to the remote computer for one of these reasons:\n\n"
+           L"1) Remote access to the server is not enabled\n2) The remote computer is turned off\n"
+           L"3) The remote computer is not available on the network\n\nMake sure the remote computer is turned on and "
+           L"connected to the network, and that remote access is enabled.";
+}
+
+static BOOL report_session_end(const WCHAR *sess_win, const struct conn *c)
+{
+    WCHAR path[MAX_PATH + 96], flag[4] = { 0 }, buf[600];
+    const WCHAR *msg;
+    char status[2048];
+    DWORD got = 0;
+    HANDLE f;
+
+    swprintf(path, ARRAYSIZE(path), L"%ls.status", sess_win);
+    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return TRUE;
+    ReadFile(f, status, sizeof(status) - 1, &got, NULL);
+    CloseHandle(f);
+    DeleteFileW(path);
+    status[got] = 0;
+#ifdef SG_MUTANT_MSTSC_NO_END_MESSAGE
+    return TRUE;
+#endif
+    if (!(msg = end_message(status, c->host, buf, ARRAYSIZE(buf)))) return TRUE;
+    if (GetEnvironmentVariableW(L"SG_MSTSC_TEST", flag, ARRAYSIZE(flag)) && !lstrcmpW(flag, L"1"))
+    {
+        /* the gate reads what would be shown */
+        char out[1400];
+        DWORD w;
+        int n = WideCharToMultiByte(CP_UTF8, 0, msg, -1, out + 8, sizeof(out) - 10, NULL, NULL);
+        memcpy(out, "MESSAGE ", 8);
+        if (n > 0) { out[8 + n - 1] = '\n'; WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), out, 8 + n, &w, NULL); }
+        return FALSE;
+    }
+    MessageBoxW(g_dialog, msg, L"Remote Desktop Connection", MB_ICONERROR);
+    return FALSE;
+}
+
 static BOOL launch_with(const struct conn *c, const WCHAR *client, BOOL dry_run, const WCHAR *password)
 {
     static WCHAR cmd[4096], args[4096];
@@ -457,7 +585,8 @@ static BOOL launch_with(const struct conn *c, const WCHAR *client, BOOL dry_run,
             write_password(password, pwfile, ARRAYSIZE(pwfile)))
         {
             WCHAR sess_unix[MAX_PATH + 64], sess_win[MAX_PATH + 80];
-            BOOL wait = g_wait && session_file(sess_unix, ARRAYSIZE(sess_unix), sess_win, ARRAYSIZE(sess_win));
+            /* waits always now: a connection from the dialog is followed too, for why it ended (i1518) */
+            BOOL wait = session_file(sess_unix, ARRAYSIZE(sess_unix), sess_win, ARRAYSIZE(sess_win));
             cmd[0] = 0;
             append_arg(cmd, ARRAYSIZE(cmd), connect_helper());
             if (wait) { append_arg(cmd, ARRAYSIZE(cmd), L"--session"); append_arg(cmd, ARRAYSIZE(cmd), sess_unix); }
@@ -467,7 +596,17 @@ static BOOL launch_with(const struct conn *c, const WCHAR *client, BOOL dry_run,
             {
                 if (pi.hThread) CloseHandle(pi.hThread);
                 if (pi.hProcess) CloseHandle(pi.hProcess);
-                if (wait) wait_session(sess_win);
+                if (wait)
+                {
+                    /* the dialog makes way while the session is up, and comes back if it failed */
+                    if (g_dialog) ShowWindow(g_dialog, SW_HIDE);
+                    wait_session(sess_win);
+                    if (!report_session_end(sess_win, c))
+                    {
+                        if (g_dialog) ShowWindow(g_dialog, SW_SHOW);
+                        return FALSE;
+                    }
+                }
                 return TRUE;
             }
         }
@@ -528,7 +667,7 @@ static BOOL launch(const struct conn *c, const WCHAR *client, BOOL dry_run)
                 if (pi.hThread) CloseHandle(pi.hThread);
                 if (pi.hProcess) CloseHandle(pi.hProcess);
                 wait_session(sess_win);
-                return TRUE;
+                return report_session_end(sess_win, c);
             }
         }
         build_command(c, client, cmd, ARRAYSIZE(cmd), &why);
@@ -865,6 +1004,7 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     switch (msg)
     {
     case WM_CREATE:
+        g_dialog = hwnd;
         add(hwnd, L"STATIC", L"Computer:", 0, 24, BANNER_H + 24, 90, 20, -1);
         g_computer = add(hwnd, L"EDIT", g_conn.host, WS_TABSTOP | ES_AUTOHSCROLL, 120, BANNER_H + 20, 276, 28, ID_COMPUTER);
         add(hwnd, L"STATIC", L"User name:", 0, 24, BANNER_H + 62, 90, 20, -1);
