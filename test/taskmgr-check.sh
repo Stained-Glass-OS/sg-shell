@@ -8,7 +8,8 @@
 #   - Processes: a CPU-burning test process is listed with CPU above zero,
 #     under Background processes; clicked and ended with the End task
 #     button, it is gone (the process, not just the row)
-#   - Details: the process, its PID, user and architecture
+#   - Details: the process, its PID, user and architecture; the Linux PID
+#     column (off until chosen) gives the Linux process it runs as (wine-sg 8882)
 #   - Performance: CPU a percentage, memory total within 2% of /proc/meminfo,
 #     process count matching the list
 #   - Startup: a planted HKCU Run entry is listed Enabled; Disable writes
@@ -155,6 +156,17 @@ else
     fail "Details row for the test process wrong: $(d | grep 'ROW.*sgburn')"
 fi
 shot details
+# Linux PID (GitHub #42): off until chosen; then the Linux process the program runs as (htop's)
+d | grep -q '^COLUMN [0-9]* Linux PID' && fail "Details shows Linux PID before it is chosen" || pass "Details has no Linux PID column until it is chosen"
+BURN_UPID=$(pgrep -f '^C:.sgburn\.exe' | head -1)
+pick_col 15
+"$MINGW" -O1 -o "$T/upid.exe" "$HERE/test/sg-unixpid-probe.c" -lntdll 2>/dev/null
+if [ "$(wine "$T/upid.exe" 2>/dev/null | tr -d '\r')" = none ]; then
+    echo "NOTE  this wine-sg gives no Linux PID (before its patch 8882): the column stays empty"
+elif [ -n "$BURN_UPID" ] && wait_dump '^COLUMN [0-9]+ Linux PID	' 5 && d | grep -Eq "^ROW .* 0 sgburn.exe	.*	$BURN_UPID(	|\$)"; then
+    pass "the Linux PID column gives the Linux process the program runs as ($BURN_UPID)"
+else fail "Linux PID column (want ${BURN_UPID:-none}): $(d | grep -E '^COLUMN') / $(d | grep 'ROW.*sgburn')"; fi
+pick_col 15     # back as it was
 xdotool key ctrl+shift+Tab ctrl+shift+Tab ctrl+shift+Tab ctrl+shift+Tab; sleep 1
 wait_dump '^TAB 0 Processes' 5 || fail "Ctrl+Shift+Tab did not come back to Processes"
 

@@ -864,6 +864,20 @@ Startup tab; settings in `HKCU\Software\Stained Glass\TaskManager`.
   machine's. `GetPerformanceInfo` answers zeros: the counts are summed from the
   process list. Per-process I/O counters are 0 (Disk shows 0.0 MB/s); there is
   no per-process network, so there is no Network column.
+- **Lookups off the window's thread** (GitHub #47): a new process's path,
+  user, architecture, Linux PID, description, publisher and icon are found on
+  a lookup thread (`look_up_later` -> `WM_APP_LOOKED` -> `lookup_done`); the
+  row shows the image name and the generic icon until then. Reading a
+  program's file (GetFileVersionInfo, ExtractIconEx: an image-resource
+  mapping, which SG Defender scans) can wait for a long time -- while ClamAV
+  loads its definitions again Task Manager stood undrawn. Gate
+  `test/taskmgr-lookup-check.sh` (`SG_TASKMGR_SLOW_LOOKUP=ms` slows each
+  lookup); mutant `SG_MUTANT_LOOKUP_ON_UI_THREAD`.
+- **Linux PID** (GitHub #42): a Details column, off until chosen (last in the
+  catalogue, so a kept `ColsDetails` keeps its bits), from wine-sg 8882's
+  `NtQueryInformationProcess(ProcessWineUnixPid = 1003)` -- a Windows
+  program's PID is Windows' (the wineserver's), htop names the Linux process.
+  Empty on a wine-sg without 8882 (the gate then notes it).
 - **Names.** A process's name is its `FileDescription`; Wine's builtins carry
   none, so apps go by their window's title and the shell's processes by a
   table in `data.c`.
@@ -888,7 +902,8 @@ Startup tab; settings in `HKCU\Software\Stained Glass\TaskManager`.
   ends the process; Performance's memory total matches `/proc/meminfo` and its
   process count the list; a planted Run entry is listed, Disable writes 03 to
   `StartupApproved\Run` and Enable 02; Users; PlugPlay running in Services;
-  File > Run new task starts winemine. Screenshots `build/taskmgr-*.png`.
+  File > Run new task starts winemine; Details' Linux PID column (chosen from
+  the header's menu) is the burner's Linux PID. Screenshots `build/taskmgr-*.png`.
   Mutants with CPU always 0, an End task that does not terminate, Disable
   writing 02, and no Apps group each turn it red.
 ## Snipping Tool (sg-snip)

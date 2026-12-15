@@ -11,6 +11,9 @@
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <winternl.h>
+
+/* wine-sg 8882: NtQueryInformationProcess class giving the Linux PID a Windows process runs as */
+#define SG_PROCESS_WINE_UNIX_PID 1003
 #include <shellapi.h>
 #include <shlobj.h>
 #include <winsvc.h>
@@ -62,7 +65,8 @@ typedef struct proc
     BOOL seen;
     BOOL linux;                 /* a Linux program's window (its stand-in), not a process */
     BOOL lproc;                 /* a Linux process (not Wine's), read from /proc; path: its command line */
-    DWORD upid;                 /* its Linux process id; 0 for the kernel's threads, one row */
+    BOOL looked_up;             /* path, user, description and icon found (on the lookup thread) */
+    DWORD upid;                 /* its Linux process id (a Windows process's too, from Wine); 0 for the kernel's threads, one row, or not known */
 } proc_t;
 
 typedef struct perf
@@ -86,6 +90,8 @@ extern perf_t g_perf;
 extern BOOL g_want_linux;           /* list Linux processes this refresh (the Processes tab is in view) */
 
 void sample(void);
+void lookups_start(HWND notify);    /* the thread that finds what does not change while a process lives */
+void lookup_done(LPARAM lp);        /* WM_APP_LOOKED */
 proc_t *find_proc(DWORD pid);
 BOOL end_process(DWORD pid, BOOL gracefully);
 BOOL end_tree(DWORD pid);
@@ -140,6 +146,8 @@ typedef struct grid
 
 /* notifications to the parent: WM_APP_GRID, wParam = code, lParam = grid_t* */
 #define WM_APP_GRID (WM_APP + 1)
+/* a process's details, found on the lookup thread: lParam for lookup_done() */
+#define WM_APP_LOOKED (WM_APP + 2)
 enum { GN_SELCHANGE = 1, GN_RCLICK, GN_DBLCLK, GN_DELETE, GN_SORT, GN_HEADRCLICK };
 
 void grid_register(HINSTANCE inst);

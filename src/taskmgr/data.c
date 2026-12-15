@@ -155,11 +155,34 @@ HICON load_small_icon(const WCHAR *path)
     return generic_icon();
 }
 
-/* Details that do not change while a process lives */
+/* Details that do not change while a process lives: its path, user,
+ * architecture, Linux PID, description, publisher and icon. Looked up on a
+ * thread of their own, never on the window's (GitHub #47): reading a
+ * program's file for its version and icon can wait -- on SG Defender's scan
+ * of the image while ClamAV loads its definitions again, on a slow disk --
+ * and Task Manager stood there undrawn, an outline dragging the screen
+ * behind it, for as long as that took. Windows' Task Manager draws and
+ * answers while it finds those out; until then a row has the process's name
+ * and the generic icon. */
+struct lookup
+{
+    DWORD pid;
+    LONGLONG created;
+    WCHAR name[64];
+    proc_t info;                /* what was found: path, user, arch, upid, desc, company, icon */
+    struct lookup *next;
+};
+static CRITICAL_SECTION lookup_cs;
+static CONDITION_VARIABLE lookup_cv;
+static struct lookup *lookup_queue;
+static HWND lookup_notify;
+
 static void look_up(proc_t *p)
 {
+    const char *slow = getenv("SG_TASKMGR_SLOW_LOOKUP");   /* the gate: each lookup takes this long (ms) */
     HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, p->pid);
     BOOL wow = FALSE;
+    if (slow) Sleep(atoi(slow));
     lstrcpyW(p->arch, L"x64");
     if (h)
     {
@@ -169,8 +192,98 @@ static void look_up(proc_t *p)
         if (IsWow64Process(h, &wow) && wow) lstrcpyW(p->arch, L"x86");
         CloseHandle(h);
     }
+    /* the Linux process it runs as (wine-sg 8882's ProcessWineUnixPid; the "Linux PID" column) */
+    if ((h = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, p->pid)))
+    {
+        int upid = 0;
+        if (!NtQueryInformationProcess(h, (PROCESSINFOCLASS)SG_PROCESS_WINE_UNIX_PID, &upid, sizeof(upid), NULL) && upid > 0)
+            p->upid = upid;
+        CloseHandle(h);
+    }
     describe(p);
     p->icon = load_small_icon(p->path);
+}
+
+static DWORD WINAPI lookup_thread(void *arg)
+{
+    (void)arg;
+    for (;;)
+    {
+        struct lookup *l;
+        EnterCriticalSection(&lookup_cs);
+        while (!lookup_queue) SleepConditionVariableCS(&lookup_cv, &lookup_cs, INFINITE);
+        l = lookup_queue;
+        lookup_queue = l->next;
+        LeaveCriticalSection(&lookup_cs);
+        l->info.pid = l->pid;
+        lstrcpynW(l->info.name, l->name, ARRAYSIZE(l->info.name));
+        look_up(&l->info);
+        if (!PostMessageW(lookup_notify, WM_APP_LOOKED, 0, (LPARAM)l))
+        {
+            if (l->info.icon && l->info.icon != generic_icon()) DestroyIcon(l->info.icon);
+            free(l);
+        }
+    }
+    return 0;
+}
+
+void lookups_start(HWND notify)
+{
+    HANDLE t;
+    InitializeCriticalSection(&lookup_cs);
+    InitializeConditionVariable(&lookup_cv);
+    lookup_notify = notify;
+    if ((t = CreateThread(NULL, 0, lookup_thread, NULL, 0, NULL))) CloseHandle(t);
+    else lookup_notify = NULL;
+}
+
+/* a new process: its name and the generic icon now, the rest once found */
+static void look_up_later(proc_t *p)
+{
+    struct lookup *l, **tail;
+#ifdef SG_MUTANT_LOOKUP_ON_UI_THREAD
+    look_up(p);
+    p->looked_up = TRUE;
+    return;
+#endif
+    if (!lookup_notify || !(l = calloc(1, sizeof(*l))))
+    {
+        look_up(p);
+        p->looked_up = TRUE;
+        return;
+    }
+    lstrcpynW(p->desc, p->name, ARRAYSIZE(p->desc));
+    lstrcpyW(p->arch, L"x64");
+    p->icon = generic_icon();
+    l->pid = p->pid;
+    l->created = p->created;
+    lstrcpynW(l->name, p->name, ARRAYSIZE(l->name));
+    EnterCriticalSection(&lookup_cs);
+    for (tail = &lookup_queue; *tail; tail = &(*tail)->next) ;
+    *tail = l;
+    LeaveCriticalSection(&lookup_cs);
+    WakeConditionVariable(&lookup_cv);
+}
+
+/* WM_APP_LOOKED: what was found goes to the process, if it is still the same one */
+void lookup_done(LPARAM lp)
+{
+    struct lookup *l = (struct lookup *)lp;
+    proc_t *p = find_proc(l->pid);
+    if (p && p->created == l->created && !p->lproc && !p->linux)
+    {
+        lstrcpyW(p->path, l->info.path);
+        lstrcpyW(p->user, l->info.user);
+        lstrcpyW(p->arch, l->info.arch);
+        lstrcpyW(p->desc, l->info.desc);
+        lstrcpyW(p->company, l->info.company);
+        p->upid = l->info.upid;
+        if (p->icon && p->icon != generic_icon()) DestroyIcon(p->icon);
+        p->icon = l->info.icon;
+        p->looked_up = TRUE;
+    }
+    else if (l->info.icon && l->info.icon != generic_icon()) DestroyIcon(l->info.icon);
+    free(l);
 }
 
 /* each process's main window: the first visible, unowned, captioned one */
@@ -493,7 +606,7 @@ void sample(void)
             if (!s->ImageName.Length) lstrcpyW(p->name, L"System");
             p->cpu_time = cpu;
             p->io = io;
-            look_up(p);
+            look_up_later(p);
         }
         else
         {

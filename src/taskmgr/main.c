@@ -372,7 +372,7 @@ enum {
 };
 enum {
     DC_NAME, DC_PID, DC_STATUS, DC_USER, DC_SESSION, DC_CPU, DC_CPUTIME, DC_MEM, DC_THREADS, DC_HANDLES,
-    DC_ARCH, DC_DESC, DC_PUBLISHER, DC_PATH, DC_CMDLINE, DC_COUNT
+    DC_ARCH, DC_DESC, DC_PUBLISHER, DC_PATH, DC_CMDLINE, DC_UPID, DC_COUNT
 };
 struct colspec { const WCHAR *name; int width; BOOL right, heat, numeric, def; };
 static const struct colspec proc_cols[PC_COUNT] = {
@@ -391,6 +391,10 @@ static const struct colspec detail_cols[DC_COUNT] = {
     [DC_ARCH] = { L"Architecture", 84, 0, 0, 0, 1 }, [DC_DESC] = { L"Description", 170, 0, 0, 0, 1 },
     [DC_PUBLISHER] = { L"Publisher", 150, 0, 0, 0, 0 }, [DC_PATH] = { L"Image path name", 240, 0, 0, 0, 0 },
     [DC_CMDLINE] = { L"Command line", 260, 0, 0, 0, 0 },
+    /* Stained Glass OS (GitHub #42): the Linux process a Windows program runs as -- htop and
+     * ps name it by that; its PID here is Windows' (Wine's). Off until chosen. Last, so the
+     * bits of a choice kept from before stay the same columns. */
+    [DC_UPID] = { L"Linux PID", 70, 1, 0, 1, 0 },
 };
 static DWORD g_proc_mask, g_detail_mask;
 static int g_proc_pos[PC_COUNT], g_detail_pos[DC_COUNT];   /* column id -> its place, -1 not shown */
@@ -543,6 +547,10 @@ static void fill_details(void)
         if ((t = CELL(r, pos, DC_PUBLISHER))) lstrcpynW(t, p->company, GRID_CELL);
         if ((t = CELL(r, pos, DC_PATH))) lstrcpynW(t, p->path, GRID_CELL);
         if ((t = CELL(r, pos, DC_CMDLINE))) proc_cmdline(p->pid, t, GRID_CELL);
+#ifndef SG_MUTANT_NO_LINUX_PID
+        if ((t = CELL(r, pos, DC_UPID)) && p->upid) _snwprintf(t, GRID_CELL, L"%lu", p->upid);
+        NUM(r, pos, DC_UPID, p->upid);
+#endif
         NUM(r, pos, DC_PID, p->pid); NUM(r, pos, DC_SESSION, p->session); NUM(r, pos, DC_CPU, p->cpu);
         NUM(r, pos, DC_CPUTIME, (double)p->cpu_time); NUM(r, pos, DC_MEM, (double)p->ws);
         NUM(r, pos, DC_THREADS, p->threads); NUM(r, pos, DC_HANDLES, p->handles);
@@ -1459,8 +1467,14 @@ static LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         for (i = 0; i < TAB_COUNT; i++) if (i != TAB_PERFORMANCE) grid_create(&g_grids[i], hwnd, 300 + i);
         grid_create(&g_fewer, hwnd, 399);
         g_perf_wnd = CreateWindowExW(0, PERF_CLASS, L"", WS_CHILD | WS_TABSTOP, 0, 0, 10, 10, hwnd, NULL, GetModuleHandleW(NULL), NULL);
+        lookups_start(hwnd);
         return 0;
     }
+    case WM_APP_LOOKED:
+        /* a process's details came from the lookup thread: shown in a moment, many at once */
+        lookup_done(lp);
+        SetTimer(hwnd, 2, 150, NULL);
+        return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT:
     {
@@ -1496,7 +1510,16 @@ static LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         ((MINMAXINFO *)lp)->ptMinTrackSize.x = S(320);
         ((MINMAXINFO *)lp)->ptMinTrackSize.y = S(300);
         return 0;
-    case WM_TIMER: refresh(); return 0;
+    case WM_TIMER:
+        if (wp == 2)
+        {
+            KillTimer(hwnd, 2);
+            fill_processes(); fill_details(); fill_fewer();
+            dump();
+            return 0;
+        }
+        refresh();
+        return 0;
     case WM_MOUSEMOVE:
     {
         POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };

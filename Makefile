@@ -683,6 +683,7 @@ test-notify: build
 	@sh test/accentshade-check.sh
 	@sh test/photos-check.sh
 	@sh test/taskmgr-check.sh
+	@sh test/taskmgr-lookup-check.sh
 	@sh test/paint-check.sh
 	@sh test/sticky-check.sh
 	@sh test/snip-check.sh
