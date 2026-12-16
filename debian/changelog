@@ -1,3 +1,17 @@
+sg-shell (0.1.0-376) unstable; urgency=medium
+
+  * Settings > Updates shows Install now's progress, as Windows Update does (GitHub #43): the
+    card says "Installing: 2 of 3 updates installed (66%)" over a bar, and each update says
+    Installed, Installing or Waiting to install (sg-settingsctl's INSTALL lines; apt lists an
+    update no more once dpkg has unpacked it, so the page lists what Install now installs).
+  * A page rebuilt while you read it no longer jumps: it was built at the top and scrolled back
+    each time -- Updates rebuilds every second and a half while it downloads or installs, and
+    the content went up and down (GitHub #43). It is now built at the place kept, out of sight,
+    and shown once. The settings dump says "scroll POS moves N" for the gates.
+    Gate: make test-updprogress (mutants UPD_NO_INSTALL_PROGRESS, REFRESH_FROM_TOP).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Wed, 16 Dec 2026 04:26:30 -0800
+
 sg-shell (0.1.0-375) unstable; urgency=medium
 
   * Task Manager draws and answers at once however long a program's file

@@ -28,6 +28,7 @@ static enum page_id g_hist[64];
 static int g_hist_n, g_hist_pos = -1;
 static int g_pane_w;            /* the left pane's width on this page, 0: none */
 static int g_scroll, g_content_h;
+static int g_scroll_moves;      /* the content scrolled on screen, for SG_SETTINGS_DUMP's gates */
 static BOOL g_refresh_on_activate;
 BOOL g_kbd_cues;                /* show focus rectangles: the keyboard has been used */
 WCHAR g_search_text[128];
@@ -530,6 +531,7 @@ static void scroll_to(int y)
     if (y == g_scroll) return;
     ScrollWindowEx(g_page, 0, g_scroll - y, NULL, NULL, NULL, NULL, SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE);
     g_scroll = y;
+    g_scroll_moves++;
     update_scrollbar();
     if (g_settings) settings_dump();        /* the controls moved: say where they are now */
 }
@@ -678,10 +680,12 @@ static void set_title(void)
  * the same ID -- Background's combo box opened Lock screen's Browse dialog */
 static BOOL g_tearing_down;
 
-static void show_page(enum page_id p)
+/* Build page P with its content scrolled to SCROLL (0 for a new page). */
+static void show_page_at(enum page_id p, int scroll)
 {
     HWND child;
     RECT rc;
+    int max;
     /* a new page: its children, items and scroll position go */
     KillTimer(g_page, 1);
     g_tearing_down = TRUE;
@@ -689,9 +693,17 @@ static void show_page(enum page_id p)
     g_tearing_down = FALSE;
     g_cur = p;
     clear_items();
-    g_pane_w = 0; g_scroll = 0; g_content_h = 0;
-    SetScrollPos(g_page, SB_VERT, 0, FALSE);
+    /* (the controls are made where they show at this scroll: y - g_scroll) */
+    g_pane_w = 0; g_scroll = scroll > 0 ? scroll : 0; g_content_h = 0;
+    SetScrollPos(g_page, SB_VERT, g_scroll, FALSE);
     g_pages[p].build();
+    /* shorter now than the place kept: its end at the bottom */
+    max = g_content_h + S(24) - pg_height();
+    if (max < 0) max = 0;
+    if (g_scroll > max) {
+        ScrollWindowEx(g_page, 0, g_scroll - max, NULL, NULL, NULL, NULL, SW_SCROLLCHILDREN);
+        g_scroll = max;
+    }
     update_scrollbar();
     GetClientRect(g_page, &rc);
     InvalidateRect(g_page, NULL, TRUE);
@@ -701,6 +713,8 @@ static void show_page(enum page_id p)
     if (child && GetForegroundWindow() == g_main && GetFocus() != g_search && (!g_keep_focus || GetFocus() != g_keep_focus))
         SetFocus(child);
 }
+
+static void show_page(enum page_id p) { show_page_at(p, 0); }
 
 enum page_id current_page(void) { return g_cur; }
 
@@ -730,8 +744,19 @@ void navigate(enum page_id p)
 void refresh_page(void)
 {
     int old = g_scroll;
+#ifdef SG_MUTANT_REFRESH_FROM_TOP
     show_page(g_cur);
     scroll_to(old);
+#else
+    /* built at the place kept, out of sight, and shown once: built at the top and then scrolled
+     * back, the page jumped up and down at every rebuild -- Updates rebuilds every second and a
+     * half while it downloads or installs (GitHub #43) */
+    SendMessageW(g_page, WM_SETREDRAW, FALSE, 0);
+    show_page_at(g_cur, old);
+    SendMessageW(g_page, WM_SETREDRAW, TRUE, 0);
+    RedrawWindow(g_page, NULL, NULL, RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
+    if (g_settings) settings_dump();
+#endif
 }
 
 void page_scroll_to(int y) { scroll_to(y); }
@@ -745,6 +770,7 @@ BOOL nav_back(void)
     return TRUE;
 }
 int page_scroll_pos(void) { return g_scroll; }
+int page_scroll_moves(void) { return g_scroll_moves; }
 
 /* After an elevated program ran, the page is rebuilt when this window is
  * active again: what it changed shows without a manual refresh. */

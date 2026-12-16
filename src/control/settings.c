@@ -959,6 +959,7 @@ static void write_dump(void)
         GetWindowRect(g_main, &wr);
         fwprintf(f, L"window %ls\nrect %ld %ld %ld %ld\npage %ls\ncategory %ls\nnav %ls\n", title, wr.left, wr.top, wr.right, wr.bottom,
                  g_pages[current_page()].title, c >= 0 ? CATS[c].name : L"", IsWindowVisible(g_nav) ? L"shown" : L"hidden");
+        fwprintf(f, L"scroll %d moves %d\n", page_scroll_pos(), page_scroll_moves());
         fwprintf(f, L"accent %02X%02X%02X\n", GetRValue(g_accent), GetGValue(g_accent), GetBValue(g_accent));
         fwprintf(f, L"link %02X%02X%02X\n", GetRValue(g_col_link), GetGValue(g_col_link), GetBValue(g_col_link));
         if (IsWindowVisible(g_nav) && g_nav_focus > 0) {

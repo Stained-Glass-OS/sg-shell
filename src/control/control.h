@@ -73,6 +73,7 @@ void page_scroll_to(int y);
 BOOL nav_can_back(void);
 BOOL nav_back(void);
 int  page_scroll_pos(void);
+int  page_scroll_moves(void);     /* how often the content scrolled on screen (the dump's) */
 extern HWND g_keep_focus;     /* scroll the page to a content position */
 void users_reset(void);         /* forget Manage Accounts' selection */   /* rebuild the page when the window is active again */
 BOOL open_network_connections(void);   /* sg-ncpa, if installed */

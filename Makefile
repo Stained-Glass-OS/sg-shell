@@ -456,6 +456,20 @@ test-updhist: build
 	   echo "updhist-check: mutant $$m caught"; \
 	 done
 
+# Settings > Updates while Install now runs (GitHub #43): progress per update, and the page keeps
+# still while it refreshes: test/updates-progress-check.sh, and each mutant build must fail it.
+.PHONY: test-updprogress
+test-updprogress: build
+	@sh test/updates-progress-check.sh; rc=$$?; [ $$rc -eq 77 ] && exit 0 || [ $$rc -eq 0 ] || exit $$rc; \
+	 for m in UPD_NO_INSTALL_PROGRESS REFRESH_FROM_TOP; do \
+	   $(MINGW64) $(SG_CFLAGS) -Wno-missing-field-initializers -DSG_MUTANT_$$m -o $(BUILD)/sg-settings-$$m.exe \
+	       $(CONTROL_SRC) $(BUILD)/sg-settings-res64.o $(CONTROL_LIBS) || exit 1; \
+	   SG_SETTINGS_EXE=$(BUILD)/sg-settings-$$m.exe sh test/updates-progress-check.sh >/dev/null 2>&1; rc=$$?; \
+	   rm -f $(BUILD)/sg-settings-$$m.exe; \
+	   [ $$rc -eq 1 ] || { echo "updates-progress-check: the mutant $$m was not caught ($$rc)"; exit 1; }; \
+	   echo "updates-progress-check: mutant $$m caught"; \
+	 done
+
 # Windows' classic tabbed applets (settings2): File Explorer Options, Sound (mmsys.cpl), Indexing
 # Options (test/classic-check.sh, needs wine-sg 8650 for single-click), and each mutant build must fail it.
 .PHONY: test-classic

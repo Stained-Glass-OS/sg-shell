@@ -748,7 +748,7 @@ void set_build_update(void)
     char *ans, *prog = NULL, buf[512];
     const char *pos = NULL;
     double all = 0, here = 0;
-    int y = st_title(L"Updates"), n = 0, i, nh;
+    int y = st_title(L"Updates"), n = 0, i, nh, ninst = 0, ndone = 0;
     update_gather(&u);
     if (g_upd_fast && g_upd_list) {
         ans = g_upd_list;
@@ -788,12 +788,32 @@ void set_build_update(void)
         if (upd_download(prog, pkg, &size, &done)) { all += size; here += done; }
         n++;
     }
+    /* Install now's own list (GitHub #43): what it installs, each one's state -- apt lists an
+     * update no more once dpkg has unpacked it, so the list above empties while it installs */
+    pos = NULL;
+    while (installing && prog && ctl_line(prog, "INSTALL", &pos, buf, sizeof(buf))) {
+        WCHAR st[16];
+        ctl_field(buf, 1, st, ARRAYSIZE(st));
+        ninst++;
+        if (!lstrcmpW(st, L"done")) ndone++;
+    }
+    pos = NULL;
     if (installing) {
         WCHAR a[32], b[32];
         fmt_bytes(here, a, ARRAYSIZE(a)); fmt_bytes(all, b, ARRAYSIZE(b));
         if (all > 0 && here < all) _snwprintf(line, ARRAYSIZE(line), L"Downloading: %ls of %ls (%d%%)", a, b, (int)(here * 100 / all));
+#ifndef SG_MUTANT_UPD_NO_INSTALL_PROGRESS
+        /* how far, as Windows Update says it (GitHub #43: nothing showed until it was over) */
+        else if (ninst) _snwprintf(line, ARRAYSIZE(line), L"Installing: %d of %d updates installed (%d%%). You can keep using your PC.",
+                                   ndone, ninst, ndone * 100 / ninst);
+#endif
         else lstrcpyW(line, L"You can keep using your PC while the updates are installed.");
         y = st_card(y, IC_G_UPDATE, L"Installing updates", line);
+#ifndef SG_MUTANT_UPD_NO_INSTALL_PROGRESS
+        /* and a bar for it, as the line says: the download, then the installation */
+        if (all > 0 && here < all) { upd_bar(y, here / all); y += S(14); }
+        else if (ninst) { upd_bar(y, (double)ndone / ninst); y += S(14); }
+#endif
     } else if (staged) y = st_card(y, IC_G_UPDATE, L"Restart required", L"Updates are downloaded and ready. Restart to install them.");
 #ifndef SG_MUTANT_UPD_NO_RESTART_AFTER
     else if (restart && !n)
@@ -850,6 +870,25 @@ void set_build_update(void)
         else st_button(&y, (n && !staged) ? L"Download now" : L"Check for updates", CMD_CHECK);
     }
     st_button(&y, L"Advanced options", CMD_SOURCES);
+#ifndef SG_MUTANT_UPD_NO_INSTALL_PROGRESS
+    if (installing && ninst && !(all > 0 && here < all)) {
+        /* each update Install now is installing, as Windows Update lists them */
+        y = st_head(y, L"Installing updates");
+        pos = NULL;
+        for (i = 0; i < 12 && ctl_line(prog, "INSTALL", &pos, buf, sizeof(buf)); i++) {
+            WCHAR pkg[128], st[16];
+            const WCHAR *state;
+            ctl_field(buf, 0, pkg, ARRAYSIZE(pkg)); ctl_field(buf, 1, st, ARRAYSIZE(st));
+            state = !lstrcmpW(st, L"done") ? L"Installed" : !lstrcmpW(st, L"now") ? L"Installing" : L"Waiting to install";
+            pg_text(st_x(), y, st_w() - S(170), S(22), g_font_body, COL_TEXT, pkg, DT_SINGLELINE | DT_END_ELLIPSIS);
+            pg_text(st_x() + st_w() - S(160), y, S(160), S(22), g_font_small, COL_SUBTLE, state, DT_SINGLELINE | DT_RIGHT);
+            upd_bar(y + S(24), !lstrcmpW(st, L"done") ? 1.0 : !lstrcmpW(st, L"now") ? 0.5 : 0.0);
+            y += S(36);
+        }
+        if (ninst > 12) { _snwprintf(line, ARRAYSIZE(line), L"... and %d more", ninst - 12); y = st_text(y, line); }
+        y = st_para(y, L"The updates are being installed now. A restart may be needed to finish.");
+    } else
+#endif
     if (n) {
         y = st_head(y, staged ? L"Ready to install" : L"Available updates");
         pos = NULL;
