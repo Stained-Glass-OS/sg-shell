@@ -82,6 +82,17 @@ FONTS = [
 
 # the Reserved Font Names of the sources (their copyright files): never in a copy's names
 RESERVED = ("Liberation", "Arimo", "Tinos", "Cousine", "Carlito")
+# Emoji characters (Unicode's emoji-data.txt, Emoji=Yes) that Inter draws as text glyphs and
+# Windows' Segoe UI does not have (the character lists of fileformat.info's font-support pages,
+# which list Segoe UI for the neighbouring WGL4 characters (C) (R) !! TM <-> small square, heart
+# suit, and not for these). Chromium takes a character from the first font in the page's list
+# that has it; with our copy first, Brave drew GitHub's red heart reaction (U+2764 U+FE0F,
+# font-family "Segoe UI", ...) as the copy's white text heart, even with "Segoe UI" alone, where
+# Windows draws it red from Segoe UI Emoji because Segoe UI lacks it (GitHub #46, ledger i1663).
+# Left out of the Segoe UI copies' character maps, they fall back as on Windows: plain to the
+# symbol font, with U+FE0F to the colour emoji font.
+SEGOE_UI_LACKS = (0x2049, 0x2195, 0x2196, 0x2198, 0x21A9, 0x21AA, 0x23CF, 0x24C2, 0x25B6, 0x25C0,
+                  0x2600, 0x26A0, 0x2764, 0x2B06, 0x2B1C)
 # every record that names the font; all are replaced
 NAME_IDS = (1, 2, 3, 4, 5, 6, 7, 10, 16, 17, 18, 21, 22, 25)
 DESCRIPTION = ("An open font with the metrics of the font of this name, which Stained Glass OS ships under "
@@ -176,6 +187,17 @@ def cff_to_glyf(font):
     font.sfntVersion = "\0\1\0\0"
 
 
+def drop_chars(font, chars):
+    """Leave chars out of every character map (the glyphs stay; nothing maps to them)."""
+    for table in font["cmap"].tables:
+        if table.format == 14:                    # variation sequences of a dropped base go too
+            table.uvsDict = {vs: [(u, g) for u, g in seqs if u not in chars]
+                             for vs, seqs in table.uvsDict.items()}
+            continue
+        for c in chars:
+            table.cmap.pop(c, None)
+
+
 def make(entry, outdir):
     fname, src, wght, family, style, typo, psname, weight = entry
     font = TTFont(src)
@@ -187,6 +209,8 @@ def make(entry, outdir):
             del font[tag]
     if "CFF " in font and os.environ.get("SG_MUTANT_WINEFONTS_KEEP_CFF") != "1":
         cff_to_glyf(font)
+    if family.startswith("Segoe UI") and os.environ.get("SG_MUTANT_WINEFONTS_KEEP_EMOJI") != "1":
+        drop_chars(font, SEGOE_UI_LACKS)
     if os.environ.get("SG_MUTANT_WINEFONTS_KEEP_NAMES") != "1":
         set_names(font, family, style, typo, psname)
         set_style(font, style, weight)

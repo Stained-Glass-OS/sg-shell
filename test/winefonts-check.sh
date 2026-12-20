@@ -15,7 +15,8 @@
 #    name table says it, for each family -- winefonts-probe.c; and DirectWrite's again once the
 #    shell's FontSubstitutes and Replacements (theme/52-sg-fonts.reg) are in the prefix.
 #
-# Mutants: SG_MUTANT_WINEFONTS_KEEP_CFF=1 keeps the CFF outlines (1b). SG_MUTANT_WINEFONTS_KEEP_NAMES=1 makes the copies without renaming them (the files keep
+# Mutants: SG_MUTANT_WINEFONTS_KEEP_CFF=1 keeps the CFF outlines (1b). SG_MUTANT_WINEFONTS_KEEP_EMOJI=1
+# keeps the emoji Segoe UI lacks in the Segoe UI copies (1c). SG_MUTANT_WINEFONTS_KEEP_NAMES=1 makes the copies without renaming them (the files keep
 # Liberation/Cascadia/Inter names): DirectWrite still finds the families through the aliases, but
 # their files say "Cascadia Mono", "Liberation Sans"... -- as before the fix.
 set -u
@@ -90,6 +91,42 @@ cpy=$(python3 -c "from fontTools.ttLib import TTFont; f=TTFont('$T/fonts/segoeui
 [ "$src" = "$cpy" ] && pass "the TrueType copy keeps Inter's advance widths ($cpy)" || fail "advance width of B: $cpy, Inter's $src"
 ms2=$(sed -n 's/^"MS Shell Dlg 2"="\(.*\)"\r*$/\1/p' "$HERE/theme/52-sg-fonts.reg")
 cut -f2 "$T/list" | grep -qx "$ms2" && pass "MS Shell Dlg 2 is one of the TrueType copies ($ms2)" || fail "MS Shell Dlg 2 is '$ms2', not a TrueType copy"
+
+# 1c. emoji Windows' Segoe UI lacks (GitHub #46, ledger i1663): Inter has text glyphs for U+2764,
+# U+2600, U+26A0..., and Chromium drew GitHub's red heart reaction (U+2764 U+FE0F, font-family
+# "Segoe UI", ...) as the copy's white text heart. The Segoe UI copies leave them out, as Segoe UI
+# does, and keep the WGL4 symbols Segoe UI has (heart suit, TM, (C), (R), !!, <->, small square).
+# Mutant SG_MUTANT_WINEFONTS_KEEP_EMOJI=1.
+python3 - "$T/fonts" "$T/list" <<'EOF2' > "$T/emoji.txt"
+import sys
+from fontTools.ttLib import TTFont
+d, lst = sys.argv[1], sys.argv[2]
+LACKS = (0x2049, 0x2195, 0x2196, 0x2198, 0x21A9, 0x21AA, 0x23CF, 0x24C2, 0x25B6, 0x25C0,
+         0x2600, 0x26A0, 0x2764, 0x2B06, 0x2B1C)
+HAS = (0x00A9, 0x00AE, 0x203C, 0x2122, 0x2194, 0x25AA, 0x2665)
+src = TTFont("/usr/share/fonts/opentype/inter/Inter-Regular.otf").getBestCmap()
+missing_src = [c for c in LACKS + HAS if c not in src]
+if missing_src:
+    print("FAIL Inter lacks %s: the check tests nothing" % " ".join("U+%04X" % c for c in missing_src))
+for line in open(lst):
+    fname, family = line.split("\t")[:2]
+    if not family.startswith("Segoe UI"):
+        continue
+    f = TTFont(d + "/" + fname)
+    for t in f["cmap"].tables:
+        m = set(t.cmap) if t.format != 14 else set(u for s in t.uvsDict.values() for u, g in s)
+        kept = [c for c in LACKS if c in m]
+        if kept:
+            print("FAIL %s: cmap format %d still maps %s" % (fname, t.format, " ".join("U+%04X" % c for c in kept)))
+    lost = [c for c in HAS if c not in f.getBestCmap()]
+    print("%s %s: %s" % ("FAIL" if lost else "PASS", fname,
+          "lost %s" % " ".join("U+%04X" % c for c in lost) if lost else "no U+2764/U+2600/U+26A0..., keeps U+2665"))
+EOF2
+if grep -q '^FAIL' "$T/emoji.txt"; then
+    grep '^FAIL' "$T/emoji.txt" | head -6; fail "the Segoe UI copies map emoji Segoe UI lacks (white heart in Chromium)"
+else
+    pass "the Segoe UI copies leave out the emoji Segoe UI lacks (U+2764, U+2600, U+26A0...), keep its WGL4 symbols"
+fi
 
 # 2. the package: Wine's fonts directory, not fontconfig's
 if grep -q 'sg-wine-fonts.py debian/sg-shell/opt/wine-sg/share/wine/fonts' "$HERE/debian/rules" &&

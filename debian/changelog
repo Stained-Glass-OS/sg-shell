@@ -1,3 +1,15 @@
+sg-shell (0.1.0-378) unstable; urgency=medium
+
+  * Wine's "Segoe UI" copies leave out the emoji characters Windows' Segoe UI does not have
+    (GitHub #46, ledger i1663): U+2764, U+2600, U+26A0 and 12 more (U+2049 U+2195 U+2196
+    U+2198 U+21A9 U+21AA U+23CF U+24C2 U+25B6 U+25C0 U+2B06 U+2B1C) that Inter draws as text
+    glyphs. Brave drew GitHub's red heart reaction (U+2764 U+FE0F) as the copy's white text
+    heart wherever "Segoe UI" was the only font of the text; it is red now, from the colour emoji
+    font, as on Windows. The WGL4 symbols Segoe UI has stay (heart suit, TM, (C), (R)...).
+    test/winefonts-check.sh 1c; mutant SG_MUTANT_WINEFONTS_KEEP_EMOJI=1.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Sun, 20 Dec 2026 08:00:00 -0800
+
 sg-shell (0.1.0-377) unstable; urgency=medium
 
   * CI: GitHub Actions on their Node.js 24 versions (checkout v5, cache v5, upload-artifact v6);
