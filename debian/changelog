@@ -1,3 +1,10 @@
+sg-shell (0.1.0-379) unstable; urgency=medium
+
+  * test: host gates use a null ALSA device, never the person's sound cards (scratch-home.sh: ALSA_CONFIG_PATH to a null-only config;
+    audio gates played on the host speakers).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Tue, 22 Dec 2026 09:07:14 -0800
+
 sg-shell (0.1.0-378) unstable; urgency=medium
 
   * Wine's "Segoe UI" copies leave out the emoji characters Windows' Segoe UI does not have

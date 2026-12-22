@@ -44,6 +44,20 @@ export SG_FIREWALL_NOTIFY="$SG_GATE_HOME/no-firewall-notify"
 # gate, that powers off the real PC (David's desktop went down twice, 2026-11-21/22, from shutdown-gate
 # in an agent's sweep). A path that does not exist: nothing is run. Gates that test it set their own.
 export SG_POWERCTL="$SG_GATE_HOME/no-power-helper"
+# Host sound devices: with no pulse/pipewire in the gate's private runtime dir, Wine's
+# ALSA driver opened the host's sound cards directly, so audio gates played on the
+# person's speakers or held their device (2026-12-22, winestack1). A config of our own:
+# "default" is ALSA's null plugin and no card, hw/plughw or pulse definition exists,
+# so nothing names a real card. A gate that needs its own ALSA setup sets
+# ALSA_CONFIG_PATH itself after sourcing this. (alsa-lib still opens
+# /dev/snd/controlC* when listing cards; netns-run.sh hides /dev/snd as well.)
+cat > "$SG_GATE_HOME/alsa-null.conf" <<'SGALSA'
+pcm.!null { type null }
+pcm.!default { type null }
+pcm.!sysdefault { type null }
+SGALSA
+export ALSA_CONFIG_PATH="$SG_GATE_HOME/alsa-null.conf"
+case "${PULSE_SERVER:-}" in */run/user/*) unset PULSE_SERVER ;; esac
 # The person's session bus (systemd's unix:path=/run/user/UID/bus) came along in
 # DBUS_SESSION_BUS_ADDRESS, and Wine's Unix side uses it: Credential Manager's
 # keyring (Secret Service), the media controls (MPRIS), the screen saver
