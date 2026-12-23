@@ -291,6 +291,22 @@ void sys_batch_begin(void)
 #endif
 }
 
+/* the store's Start shortcut in the all-users Start menu, by the helper (an administrator): a batch's
+ * (its one consent), else one for it alone -- the installer's own elevation (its consent, the
+ * elevation broker's process) ended with it. FALSE: the consent was not given, or it could not */
+BOOL sys_helper_link(const WCHAR *name, const WCHAR *target)
+{
+    DWORD code = 1;
+    BOOL own = !g_runas_hook && !g_helper_up, ok;
+#ifdef SG_MUTANT_LINK_NO_CONSENT
+    if (!g_helper_up) return FALSE;
+#endif
+    if (own) g_helper_denied = FALSE;
+    ok = helper_start() && helper_call(L"LINK", name, target, &code) && code == 0;
+    if (own && g_helper_up) { helper_call(L"QUIT", NULL, NULL, NULL); g_helper_up = FALSE; }
+    return ok;
+}
+
 void sys_batch_end(void)
 {
     g_runas_hook = NULL;
@@ -345,6 +361,11 @@ static DWORD WINAPI helper_client(void *arg)
             /* and which process it was: the store waits for what it started (DYMO Label) */
             _snwprintf(reply, ARRAYSIZE(reply), L"%lu %lu", code, ran);
         } else _snwprintf(reply, ARRAYSIZE(reply), L"!%lu", GetLastError());
+    } else if (!wcsncmp(req, L"LINK\n", 5) && (f = req + 5) && (a = wcschr(f, L'\n'))) {
+        /* the store's Start shortcut for a machine-wide app: NAME.lnk in the all-users Start menu,
+         * to a program that is there -- nothing else, nowhere else (app_common_link) */
+        *a++ = 0;
+        lstrcpyW(reply, app_common_link(f, a) ? L"0" : L"1");
     } else lstrcpyW(reply, L"!bad");
     WriteFile(p, reply, (DWORD)(lstrlenW(reply) + 1) * sizeof(WCHAR), &got, NULL);
     FlushFileBuffers(p); DisconnectNamedPipe(p); CloseHandle(p);

@@ -1,3 +1,20 @@
+sg-shell (0.1.0-381) unstable; urgency=medium
+
+  * SG Store: an app installed for the machine (its Uninstall entry in HKLM) gets the Store's own
+    Start shortcut, where its installer made none, in the all-users Start menu (%ProgramData%\
+    Microsoft\Windows\Start Menu\Programs), as a machine-wide installer's own -- not in the
+    installing person's Programs, so every user's Start lists it (ledger i1713: Notepad2, installed
+    for the machine by one person, was missing from bob's Start). Only an administrator writes there:
+    the store when elevated, else its elevated helper (a batch's, under the batch's one consent; else
+    one for the shortcut alone, a second consent after an installer's own). A shortcut an older store
+    made in the person's Programs for a machine-wide app moves with the next install or update.
+    Per-user installs are unchanged. Gate test/store-machinelink-check.sh (before FAIL, after PASS,
+    also under unshare -r; mutants SG_MUTANT_STORELINK_PERSON, SG_MUTANT_LINK_NO_CONSENT); store-check
+    rows for Fake App (an HKLM entry) now expect everyone's shortcut. QA VM: bob's Start finds and runs
+    Notepad2; its uninstall takes the shortcut away.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Wed, 23 Dec 2026 14:35:06 -0800
+
 sg-shell (0.1.0-380) unstable; urgency=medium
 
   * test: host gates reach no system D-Bus but their own (scratch-home.sh: DBUS_SYSTEM_BUS_ADDRESS to a dead path

@@ -156,6 +156,8 @@ int  sys_elevate_wait(const WCHAR *args);                    /* this program aga
 int  sys_elevated_main(int argc, WCHAR **argv, int i);          /* --elevated-apt / -apt-remove / -deb */
 void sys_batch_begin(void);                                     /* several apps, one consent */
 void sys_batch_end(void);
+BOOL sys_helper_link(const WCHAR *name, const WCHAR *target);  /* the helper makes app_common_link */
+BOOL app_common_link(const WCHAR *name, const WCHAR *target);  /* name.lnk in the all-users Start menu */
 int  sys_helper_main(const WCHAR *file);                        /* --elevated-helper FILE */
 int  sys_deb_window(HINSTANCE inst, const WCHAR *file);         /* --deb FILE */
 int  sys_appimage_window(HINSTANCE inst, const WCHAR *file);    /* --appimage FILE */

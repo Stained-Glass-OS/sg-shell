@@ -2548,9 +2548,10 @@ lastmsg() { # exe -> ok|fail|stuck
 [ "$(lastmsg "$EXE")" = ok ] && pass "an uninstaller left up at its last message, its entry gone: uninstalled, the message left to the person (CutePDF)" \
     || fail "last message: $(cat "$D.result" 2>/dev/null)"
 [ "$(lastmsg "$T/mut-waitlastmessage.exe")" = stuck ] && pass "MUTANT WAITLASTMESSAGE waits on it (gate catches it)" || fail "WAITLASTMESSAGE not detected"
-# an app whose installer made no Start shortcut (Winamp's and AIMP's quiet installs): the store makes one
-# in the person's Programs, to the program Open starts, and takes it away with the app -- Start's search
-# said "No results" for an installed app
+# an app whose installer made no Start shortcut (Winamp's and AIMP's quiet installs): the store makes one,
+# to the program Open starts, and takes it away with the app -- Start's search said "No results" for an
+# installed app. Fake App's Uninstall entry is the machine's: the shortcut is everyone's, in the all-users
+# Start menu, as a machine-wide installer's own (i1713; test/store-machinelink-check.sh)
 startlnk() { # exe [env...] -> what is in Start after the install; after the uninstall
     exe=$1; shift
     find "$WINEPREFIX/drive_c" -iname 'Fake App.lnk' -delete 2>/dev/null
@@ -2559,17 +2560,19 @@ startlnk() { # exe [env...] -> what is in Start after the install; after the uni
     l=$(find "$WINEPREFIX/drive_c/users" "$WINEPREFIX/drive_c/ProgramData" -iname 'Fake App.lnk' 2>/dev/null | head -1)
     case "$l" in
         */users/*/Programs/*) grep -a -q 'app\.exe' "$l" && echo -n "mine-app.exe " || echo -n "mine-other " ;;
-        */ProgramData/*) echo -n "installer's " ;;
+        */ProgramData/*) case " $* " in
+            *" SG_FAKE_LINK=1 "*) echo -n "installer's " ;;
+            *) grep -a -q 'app\.exe' "$l" && echo -n "everyone's-app.exe " || echo -n "everyone's-other " ;; esac ;;
         *) echo -n "none " ;;
     esac
     SG_STORE_UNINSTALL_GRACE=1000 wine "$exe" --uninstall 01 >/dev/null 2>&1
-    [ -n "$(find "$WINEPREFIX/drive_c/users" -iname 'Fake App.lnk' 2>/dev/null)" ] && echo "left" || echo "gone"
+    [ -n "$(find "$WINEPREFIX/drive_c/users" "$WINEPREFIX/drive_c/ProgramData" -iname 'Fake App.lnk' 2>/dev/null)" ] && echo "left" || echo "gone"
     ununinstall FakeApp; find "$WINEPREFIX/drive_c" -iname '*Fake App.lnk' -delete 2>/dev/null; sleep 0.5
 }
 r=$(startlnk "$EXE")
-[ "$r" = "mine-app.exe gone" ] && pass "an app installed with no Start shortcut gets one (the person's, to its program), gone with it (Winamp)" || fail "Start shortcut: $r"
+[ "$r" = "everyone's-app.exe gone" ] && pass "an app installed with no Start shortcut gets one (everyone's: a machine-wide app; to its program), gone with it (Winamp)" || fail "Start shortcut: $r"
 r=$(startlnk "$EXE" SG_FAKE_NOICON=1)
-[ "$r" = "mine-app.exe gone" ] && pass "...its entry showing no program: the one in its folder (AIMP)" || fail "Start shortcut, no icon: $r"
+[ "$r" = "everyone's-app.exe gone" ] && pass "...its entry showing no program: the one in its folder (AIMP)" || fail "Start shortcut, no icon: $r"
 r=$(startlnk "$EXE" SG_FAKE_LINK=1)
 case "$r" in "installer's"*) pass "...not when its installer made one";; *) fail "an installer's own shortcut: $r";; esac
 r=$(startlnk "$T/mut-nostartlink.exe")
@@ -2583,7 +2586,7 @@ nested() { # exe -> "own" when only the installer's shortcut is in Start, else w
     rm -f "$D" "$D.result"
     SG_FAKE_LINK=1 SG_FAKE_LINKDIR='Vendor\Fake App' SG_FAKE_DECOY=1 SG_FAKE_KEY=FakeApp SG_FAKE_DISPLAY='Fake App' \
         SG_FAKE_VERSION=1.10.0 SG_FAKE_DIR='Fake App' wine "$exe" --install 01 >/dev/null 2>&1
-    l=$(find "$WINEPREFIX/drive_c/users" -iname 'Fake App.lnk' 2>/dev/null | head -1)
+    l=$(find "$WINEPREFIX/drive_c/users" "$WINEPREFIX/drive_c/ProgramData" -iname 'Fake App.lnk' 2>/dev/null | grep -v '/Vendor/' | head -1)
     if [ -z "$l" ]; then echo own; elif grep -a -q 'Renderer' "$l"; then echo "mine-renderer"; else echo "mine-other"; fi
 }
 nested_clean() {

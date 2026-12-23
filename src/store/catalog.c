@@ -782,12 +782,54 @@ static BOOL link_goes_to(const WCHAR *lnk, WCHAR *target, int cch)
     return ok;
 }
 
+/* the app's Uninstall entry is the machine's (HKLM): it is installed for everyone */
+static BOOL uninstall_command(const WCHAR *needle, const WCHAR *quiet_args, WCHAR *cmd, int cch,
+                              HKEY *root, WCHAR *entry, int ecch);
+static BOOL installed_for_machine(const app_t *a)
+{
+    WCHAR cmd[2048], entry[512];
+    HKEY root = NULL;
+#ifdef SG_MUTANT_STORELINK_PERSON
+    return FALSE;   /* the old way: the store's shortcut is always the person's */
+#endif
+    return uninstall_command(a->detect_name, a->uninstall_args, cmd, ARRAYSIZE(cmd), &root, entry, ARRAYSIZE(entry))
+           && root == HKEY_LOCAL_MACHINE;
+}
+
+static BOOL make_link(const WCHAR *lnk, const WCHAR *target);
+
+/* the store's shortcut for an app installed for the machine: in the all-users Start menu
+ * (%ProgramData%\Microsoft\Windows\Start Menu\Programs), as a machine-wide installer puts its own
+ * (i1713: Notepad2, installed for the machine by one person, was in that person's Start only).
+ * Only an administrator writes there: the store itself when it is elevated, else the store's
+ * elevated helper -- a batch's (its one consent) or one for this alone. name: a file name, no folder. */
+BOOL app_common_link(const WCHAR *name, const WCHAR *target)
+{
+    WCHAR dir[MAX_PATH], lnk[MAX_PATH];
+    if (!name[0] || wcspbrk(name, L"\\/:*?\"<>|") || !wcscmp(name, L".") || !wcscmp(name, L"..")) return FALSE;
+    if (GetFileAttributesW(target) == INVALID_FILE_ATTRIBUTES) return FALSE;
+    if (FAILED(SHGetFolderPathW(NULL, CSIDL_COMMON_PROGRAMS | CSIDL_FLAG_CREATE, NULL, 0, dir))) return FALSE;
+    if (lstrlenW(dir) + lstrlenW(name) + 6 >= MAX_PATH) return FALSE;
+    swprintf(lnk, MAX_PATH, L"%ls\\%ls.lnk", dir, name);
+    return make_link(lnk, target);
+}
+
+/* where the store keeps an app's own shortcut in Start: name.lnk in the all-users Programs (machine) or
+ * the person's; FALSE: no such folder */
+static BOOL start_link_path(BOOL machine, const WCHAR *name, WCHAR *lnk)
+{
+    WCHAR dir[MAX_PATH];
+    if (FAILED(SHGetFolderPathW(NULL, (machine ? CSIDL_COMMON_PROGRAMS : CSIDL_PROGRAMS) | CSIDL_FLAG_CREATE, NULL, 0, dir))) return FALSE;
+    if (lstrlenW(dir) + lstrlenW(name) + 6 >= MAX_PATH) return FALSE;
+    swprintf(lnk, MAX_PATH, L"%ls\\%ls.lnk", dir, name);
+    return TRUE;
+}
+
 static void ensure_start_shortcut(const app_t *a)
 {
-    WCHAR target[MAX_PATH], dir[MAX_PATH], lnk[MAX_PATH], name[128], *slash;
-    IShellLinkW *link;
-    IPersistFile *file;
-    HRESULT init;
+    WCHAR target[MAX_PATH], lnk[MAX_PATH], mine[MAX_PATH], name[128];
+    BOOL machine, have;
+    HKEY h;
     int i;
 #ifdef SG_MUTANT_NOSTARTLINK
     return;
@@ -795,43 +837,36 @@ static void ensure_start_shortcut(const app_t *a)
     if (a->tier == TIER_OURS || a->tier == TIER_LINUX || app_is_runtime(a) || a->package_family[0]) return;   /* a package's own entry is in Start */
     start_shortcut(a, target, MAX_PATH);
     if (target[0]) { forget_start_shortcut(a); return; }   /* it has its own: never two in Start */
-    if (store_shortcut(a, lnk, MAX_PATH) && GetFileAttributesW(lnk) != INVALID_FILE_ATTRIBUTES) {
+    machine = installed_for_machine(a);
+    lstrcpynW(name, a->name, ARRAYSIZE(name));
+    for (i = 0; name[i]; i++) if (wcschr(L"\\/:*?\"<>|", name[i])) name[i] = L'_';
+    if (!start_link_path(machine, name, lnk)) return;
+    if ((have = store_shortcut(a, mine, MAX_PATH)) && GetFileAttributesW(mine) != INVALID_FILE_ATTRIBUTES) {
 #ifndef SG_MUTANT_STALELINK
         /* ours is there -- to the program still? An update of a portable app named by its version
          * (Rufus's rufus-4.15.exe, then rufus-4.16.exe) took its old program away */
         WCHAR was[MAX_PATH];
-        if (!link_goes_to(lnk, was, MAX_PATH) || GetFileAttributesW(was) != INVALID_FILE_ATTRIBUTES) return;
-        DeleteFileW(lnk);
+        if (link_goes_to(mine, was, MAX_PATH) && GetFileAttributesW(was) == INVALID_FILE_ATTRIBUTES) DeleteFileW(mine);
+        /* where it belongs; the person's, for an app that is the machine's (made before i1713), moves */
+        else if (!machine || !lstrcmpiW(mine, lnk)) return;
 #else
         return;
 #endif
     }
     if (!app_launch_target(a, target, MAX_PATH)) return;   /* no program */
-    if (FAILED(SHGetFolderPathW(NULL, CSIDL_PROGRAMS | CSIDL_FLAG_CREATE, NULL, 0, dir))) return;
-    lstrcpynW(name, a->name, ARRAYSIZE(name));
-    for (i = 0; name[i]; i++) if (wcschr(L"\\/:*?\"<>|", name[i])) name[i] = L'_';
-    if (lstrlenW(dir) + lstrlenW(name) + 6 >= MAX_PATH) return;
-    swprintf(lnk, MAX_PATH, L"%ls\\%ls.lnk", dir, name);
-    init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-    if (SUCCEEDED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&link))) {
-        link->lpVtbl->SetPath(link, target);
-        lstrcpynW(dir, target, MAX_PATH);
-        if ((slash = wcsrchr(dir, L'\\'))) *slash = 0;
-        link->lpVtbl->SetWorkingDirectory(link, dir);
-        link->lpVtbl->SetIconLocation(link, target, 0);
-        if (SUCCEEDED(link->lpVtbl->QueryInterface(link, &IID_IPersistFile, (void **)&file))) {
-            if (SUCCEEDED(file->lpVtbl->Save(file, lnk, TRUE))) {
-                HKEY h;
-                if (!RegCreateKeyExW(HKEY_CURRENT_USER, SHORTCUTS_KEY, 0, NULL, 0, KEY_WRITE, NULL, &h, NULL)) {
-                    RegSetValueExW(h, a->ord, 0, REG_SZ, (const BYTE *)lnk, (lstrlenW(lnk) + 1) * sizeof(WCHAR));
-                    RegCloseKey(h);
-                }
-            }
-            file->lpVtbl->Release(file);
+    if (machine) {
+        /* everyone's (i1713): only an administrator writes there */
+        if (!app_common_link(name, target) && !sys_helper_link(name, target)) {
+            if (!start_link_path(FALSE, name, lnk)) return;   /* no administrator: the person's, as before */
+            if (!make_link(lnk, target)) return;
         }
-        link->lpVtbl->Release(link);
+    } else if (!make_link(lnk, target)) return;
+    /* the store's record (the person's), how it takes it away again; the person's old one, moved, goes */
+    if (have && lstrcmpiW(mine, lnk)) DeleteFileW(mine);
+    if (!RegCreateKeyExW(HKEY_CURRENT_USER, SHORTCUTS_KEY, 0, NULL, 0, KEY_WRITE, NULL, &h, NULL)) {
+        RegSetValueExW(h, a->ord, 0, REG_SZ, (const BYTE *)lnk, (lstrlenW(lnk) + 1) * sizeof(WCHAR));
+        RegCloseKey(h);
     }
-    if (SUCCEEDED(init)) CoUninitialize();
 }
 
 /* ---- the app's first settings -----------------------------------------------------------------------
