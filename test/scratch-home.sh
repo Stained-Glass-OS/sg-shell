@@ -44,6 +44,13 @@ export SG_FIREWALL_NOTIFY="$SG_GATE_HOME/no-firewall-notify"
 # gate, that powers off the real PC (David's desktop went down twice, 2026-11-21/22, from shutdown-gate
 # in an agent's sweep). A path that does not exist: nothing is run. Gates that test it set their own.
 export SG_POWERCTL="$SG_GATE_HOME/no-power-helper"
+# The machine's system bus (/run/dbus/system_bus_socket): Wine's Unix side asks it to start
+# services (winebth asked for org.bluez and waited 25 s; 2026-12-23, winestack1) and talks to
+# logind, NetworkManager and UDisks there. A gate reaches only a bus it starts itself: gates
+# that test D-Bus set DBUS_SYSTEM_BUS_ADDRESS to their own bus after sourcing this.
+case "${DBUS_SYSTEM_BUS_ADDRESS:-}" in
+""|*/run/dbus/*) export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$SG_GATE_HOME/no-system-bus" ;;
+esac
 # Host sound devices: with no pulse/pipewire in the gate's private runtime dir, Wine's
 # ALSA driver opened the host's sound cards directly, so audio gates played on the
 # person's speakers or held their device (2026-12-22, winestack1). A config of our own:
