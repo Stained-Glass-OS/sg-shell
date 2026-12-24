@@ -78,7 +78,7 @@ span() {
     if [ "$_x" = "0 2560" ]; then pass "$_name: the client covers both outputs ($_w windows, x $_x)"
     else fail "$_name: the client's windows span x '$_x' ($_w windows), want 0 2560"; tail -3 "$T/shadow.log"; fi
     [ "$_alive" = yes ] && pass "$_name: sg-mstsc runs as long as the session" || fail "$_name: sg-mstsc returned while the session ran"
-    pkill -f "sdl-freerdp3 /v:127.0.0.1:$PORT" 2>/dev/null
+    sg_kill_own sdl-freerdp3 "/v:127.0.0.1:$PORT"   # this gate's client (its prefix), never the person's
     i=0; while kill -0 $_m 2>/dev/null && [ $i -lt 30 ]; do sleep 0.5; i=$((i + 1)); done
     kill -0 $_m 2>/dev/null && { fail "$_name: sg-mstsc did not return when the session ended"; kill $_m; } || pass "$_name: sg-mstsc returned when the session ended"
 }

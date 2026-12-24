@@ -9,7 +9,7 @@ BAR="$HERE/build/sg-taskbar64.exe"
 RC=0; DPY=86; T=$(mktemp -d); chmod 755 "$T"; XP=""
 export HOME="$T"
 # shellcheck disable=SC2317
-cleanup() { pkill -f sg-taskbar64 2>/dev/null; [ -n "$XP" ] && kill "$XP" 2>/dev/null; WINEPREFIX="$T/pfx" "$WINE_DIR/bin/wineserver" -k 2>/dev/null; rm -f "/tmp/.X${DPY}-lock"; rm -rf "$T"; }
+cleanup() { WINEPREFIX="$T/pfx" sg_kill_own sg-taskbar64.exe; [ -n "$XP" ] && kill "$XP" 2>/dev/null; WINEPREFIX="$T/pfx" "$WINE_DIR/bin/wineserver" -k 2>/dev/null; rm -f "/tmp/.X${DPY}-lock"; rm -rf "$T"; }
 trap cleanup EXIT INT TERM
 pass() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; RC=1; }

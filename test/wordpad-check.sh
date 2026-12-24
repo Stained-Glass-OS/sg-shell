@@ -89,8 +89,8 @@ wait_dump() {       # key value [seconds]
 item() { tr -d '\r' < "$D" | awk -v l="$1" '$1 == "item" { n = $8; for (i = 9; i <= NF; i++) n = n " " $i; if (n == l) { print int(($3 + $5) / 2), int(($4 + $6) / 2), $5; exit } }'; }
 click() { lbl=$1; set -- $(item "$1"); [ $# -eq 3 ] || { echo "  (no item $lbl)"; return 1; }; xdotool mousemove "$1" "$2" click 1; sleep 0.6; }
 click_arrow() { set -- $(item "$1"); [ $# -eq 3 ] || return 1; xdotool mousemove $(( $3 - 5 )) "$2" click 1; sleep 0.8; }
-running() { pgrep -x 'sg-wordpad64.ex' >/dev/null; }
-quit() { pkill -x 'sg-wordpad64.ex'; i=0; while running && [ $i -lt 20 ]; do sleep 0.3; i=$((i + 1)); done; rm -f "$D"; }
+running() { [ -n "$(sg_own_pids sg-wordpad64.exe)" ]; }   # this gate's, never the person's WordPad
+quit() { sg_kill_own sg-wordpad64.exe; i=0; while running && [ $i -lt 20 ]; do sleep 0.3; i=$((i + 1)); done; rm -f "$D"; }
 start() { quit; SG_WORDPAD_DUMP='C:\wp.dump' w "$@" >/dev/null 2>&1 & }
 front() { w 'C:\probe.exe' activate "$1" >/dev/null 2>&1; sleep 0.6; }
 saveas() {          # F12, type the Windows path, Enter

@@ -100,8 +100,8 @@ key() { xdotool key --delay 80 "$@"; sleep 0.6; }
 shot() { import -window root "$OUT/terminal-settings-$1.png" 2>/dev/null; }
 prompt() { wait_grep "^prow $1 [0-9]*: [A-Z]:\\\\.*>" "${2:-30}"; }
 quit() {
-    pkill -x 'sg-terminal64.e'
-    i=0; while pgrep -x 'sg-terminal64.e' >/dev/null && [ $i -lt 20 ]; do sleep 0.3; i=$((i + 1)); done
+    sg_kill_own sg-terminal64.exe   # this gate's terminals, never the person's
+    i=0; while [ -n "$(sg_own_pids sg-terminal64.exe)" ] && [ $i -lt 20 ]; do sleep 0.3; i=$((i + 1)); done
     rm -f "$DUMP"
 }
 jq_() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); $1" "$JSON" 2>/dev/null; }
@@ -212,7 +212,7 @@ grep -q '^tab 1 .*profile=Hidden One' "$DUMP2" && pass "wt -p \"Hidden One\" ope
 i=0; while ! grep -q '^prow .*HIDDEN_ONE' "$DUMP2" 2>/dev/null && [ $i -lt 60 ]; do sleep 0.25; i=$((i + 1)); done
 grep -q '^prow .*HIDDEN_ONE' "$DUMP2" && pass "and runs its command line" || fail "no HIDDEN_ONE"
 # close the second window; keep the first
-for pid in $(pgrep -x 'sg-terminal64.e'); do
+for pid in $(sg_own_pids sg-terminal64.exe); do
     if tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -q 'terminal2.dump'; then kill "$pid"; fi
 done
 sleep 1

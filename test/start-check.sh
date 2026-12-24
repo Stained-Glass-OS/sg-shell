@@ -330,10 +330,10 @@ xdotool key Escape; sleep 0.5; [ "$(val visible)" = 1 ] || poke
 xdotool type --delay 80 zeta; sleep 1.5
 click 110 $((panel_y + 112)) 3
 xdotool key d; sleep 3
-dbg=$(pgrep -af 'sg-bugreport64[.]exe --run' | head -1)
+dbg=$(sg_own_pids sg-bugreport64.exe ' --run ' | head -1)   # this gate's, never the person's
 [ "$(val launched)" = "debug Zeta Test App" ] && [ -n "$dbg" ] \
     && pass "Run with debugging starts Report a problem's --run on the app" || fail "debugging: launched '$(val launched)', run '$dbg'"
-pkill -f 'sg-bugreport64[.]exe' 2>/dev/null; pkill -f '[s]g-debug-run' 2>/dev/null; sleep 1
+sg_kill_own sg-bugreport64.exe; sg_kill_own sg-debug-run; sleep 1
 [ "$(val visible)" = 1 ] || poke
 # Pin to taskbar: a shortcut where the taskbar keeps its pins (wine-sg 0485), in its order
 TBPINS="$WINEPREFIX/drive_c/users/$(id -un)/AppData/Roaming/Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar"

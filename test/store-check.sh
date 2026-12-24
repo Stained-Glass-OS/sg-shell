@@ -2463,8 +2463,8 @@ running_case() { # EXE -- the uninstaller's log, then whether the outside progra
     rm -f "$G/uninstall.log"
     SG_MUT="$1" run --uninstall 01
     tr '\n' ' ' < "$G/uninstall.log" 2>/dev/null
-    pgrep -f '[k]eep.exe' >/dev/null && echo KEPT || echo KILLED
-    pkill -f '[k]eep.exe'; pkill -f '[a]pp.exe /stay'; ununinstall FakeApp; sleep 0.5
+    [ -n "$(sg_own_pids keep.exe)" ] && echo KEPT || echo KILLED   # this gate's (its prefix), never the person's
+    sg_kill_own keep.exe; sg_kill_own app.exe /stay; ununinstall FakeApp; sleep 0.5
 }
 r=$(running_case "$EXE" | tr '\n' ' ')
 case "$r" in *app-running*) fail "the app still ran when its uninstaller did: $r" ;;

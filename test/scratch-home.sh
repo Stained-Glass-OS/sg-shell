@@ -98,6 +98,10 @@ case "${SG_LOCK_CONTROL:-}" in
 "$SG_GATE_HOME"/*|/var/tmp/*|/tmp/*) ;;
 *) export SG_LOCK_CONTROL="$SG_GATE_HOME/no-compositor-control.sock" ;;
 esac
+# sg_own_pids / sg_kill_own NAME: this gate's own Wine processes by name -- never
+# pkill/pgrep by name or pattern, which reach the person's desktop (sg-own.sh)
+SG_OWN_SH=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)/sg-own.sh
+if [ -f "$SG_OWN_SH" ]; then export SG_OWN_SH; . "$SG_OWN_SH"; fi
 # sg_kill_prefix PREFIX: kill every process of this user still running in
 # PREFIX (by WINEPREFIX, by PID). "wineserver -k" kills nothing once the
 # server is gone, and a gate that crashes it on purpose, or a server killed by

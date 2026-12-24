@@ -1,3 +1,17 @@
+sg-shell (0.1.0-382) unstable; urgency=medium
+
+  * test: checks end only their own processes (ledger i1716). render-check (pkill -f sg-taskbar64),
+    start-check (sg-bugreport64, sg-debug-run), store-check (keep.exe, app.exe /stay),
+    terminal-settings-check, wordpad-check and mstsc-span-check found or ended processes by name or
+    pattern, which reach the person's desktop. test/sg-own.sh (sourced by scratch-home.sh):
+    sg_own_pids / sg_kill_own NAME [TEXT] -- this user's processes whose environment names exactly the
+    check's WINEPREFIX. make lint runs tools/kill-check.sh: no pkill/killall in test/ except
+    pkill -P PID or a pattern in the test's own temp dir. Decoys of the same names in another prefix
+    survived each changed check (render, start, terminal-settings, store-check: PASS; wordpad-check:
+    the same pre-existing failures with and without the change; mstsc-span: SKIP, no compositor).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Wed, 23 Dec 2026 16:27:49 -0800
+
 sg-shell (0.1.0-381) unstable; urgency=medium
 
   * SG Store: an app installed for the machine (its Uninstall entry in HKLM) gets the Store's own
