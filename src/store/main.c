@@ -48,6 +48,7 @@
 static BOOL g_dark;   /* the app mode: dark (follow_mode) */
 #include <shellapi.h>
 #include <commdlg.h>
+#include <shlobj.h>
 
 app_t g_apps[MAX_APPS];      /* details.c reads them */
 int g_napps;
@@ -509,8 +510,10 @@ static void open_app(app_t *a)
  * this program's --deb). */
 static void install_from_file(void)
 {
-    WCHAR file[MAX_PATH] = L"";
+    WCHAR file[MAX_PATH] = L"", *downloads = NULL;
     OPENFILENAMEW ofn = { sizeof(ofn) };
+    /* in Downloads, where one is; with none given it opened in this program's own folder */
+    if (SUCCEEDED(SHGetKnownFolderPath(&FOLDERID_Downloads, 0, NULL, &downloads))) ofn.lpstrInitialDir = downloads;
     ofn.hwndOwner = g_wnd;
     ofn.lpstrFilter = L"Installers and packages (*.exe;*.msi;*.deb)\0*.exe;*.msi;*.deb\0All files\0*.*\0";
     ofn.lpstrFile = file;
@@ -518,6 +521,7 @@ static void install_from_file(void)
     ofn.lpstrTitle = L"Install from a file";
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     if (GetOpenFileNameW(&ofn)) ShellExecuteW(g_wnd, NULL, file, NULL, NULL, SW_SHOWNORMAL);
+    CoTaskMemFree(downloads);
 }
 
 /* ---- the whole catalogue --------------------------------------------------------------------------- */

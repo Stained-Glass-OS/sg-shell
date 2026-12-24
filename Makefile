@@ -514,6 +514,15 @@ test-firewall-mutants:
 	    if sh test/firewall-check.sh --mutant $$m >/dev/null 2>&1; then echo "mutant $$m survived"; exit 1; fi; \
 	    echo "mutant $$m caught"; done
 
+# Network Connections and the firewall's question in dark and light mode, and their mutants
+.PHONY: test-darkpanels test-darkpanels-mutants
+test-darkpanels:
+	@sh test/darkpanels-check.sh
+test-darkpanels-mutants:
+	@for m in NCPA_LIGHT_ONLY FW_PROMPT_LIGHT_ONLY; do \
+	    if sh test/darkpanels-check.sh --mutant $$m >/dev/null 2>&1; then echo "mutant $$m survived"; exit 1; fi; \
+	    echo "mutant $$m caught"; done
+
 # Restore points in Settings > Recovery and the Control Panel's Recovery, and the
 # mutant it must catch (the conversion offered on a btrfs system drive)
 .PHONY: test-restore-points test-restore-points-mutants
@@ -586,6 +595,7 @@ test: build
 	@sh test/defender-page-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/restore-points-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/firewall-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
+	@sh test/darkpanels-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/optionalfeatures-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/power-buttons-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/kiosk-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]

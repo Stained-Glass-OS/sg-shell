@@ -27,21 +27,43 @@
 #include <uxtheme.h>
 #include <stdio.h>
 #include "sg-netclient.h"
+#include "sg-mode.h"
 
 #define MAX_ADAPTERS 16
 #define TILE_W 300
 #define TILE_H 76
 #define BAR_H 34
 
-#define COL_BG       RGB(0xFF, 0xFF, 0xFF)
-#define COL_BAR      RGB(0xF5, 0xF6, 0xF7)
-#define COL_BAR_LINE RGB(0xE5, 0xE5, 0xE5)
-#define COL_TEXT     RGB(0x00, 0x00, 0x00)
-#define COL_SUBTLE   RGB(0x6D, 0x6D, 0x6D)
-#define COL_LINK     RGB(0x00, 0x66, 0xCC)
-#define COL_SEL      RGB(0xCC, 0xE8, 0xFF)
-#define COL_SEL_LINE RGB(0x99, 0xD1, 0xFF)
-#define COL_HOT      RGB(0xE5, 0xF3, 0xFF)
+/* the colours follow the app mode (sg-mode.h), as Explorer's own window does: GitHub #39 */
+struct ncpa_palette { COLORREF bg, bar, bar_line, text, subtle, sel, sel_line, hot; };
+static const struct ncpa_palette pal_light = {
+    RGB(0xFF, 0xFF, 0xFF), RGB(0xF5, 0xF6, 0xF7), RGB(0xE5, 0xE5, 0xE5), RGB(0x00, 0x00, 0x00),
+    RGB(0x6D, 0x6D, 0x6D), RGB(0xCC, 0xE8, 0xFF), RGB(0x99, 0xD1, 0xFF), RGB(0xE5, 0xF3, 0xFF),
+};
+static const struct ncpa_palette pal_dark = {
+    RGB(0x20, 0x20, 0x20), RGB(0x2B, 0x2B, 0x2B), RGB(0x3C, 0x3C, 0x3C), RGB(0xFF, 0xFF, 0xFF),
+    RGB(0xA6, 0xA6, 0xA6), RGB(0x4D, 0x4D, 0x4D), RGB(0x6A, 0x6A, 0x6A), RGB(0x38, 0x38, 0x38),
+};
+static struct ncpa_palette g_pal;
+static BOOL g_hc;
+static void load_palette(void)
+{
+#ifdef SG_MUTANT_NCPA_LIGHT_ONLY
+    g_pal = pal_light;
+#else
+    g_pal = sg_apps_dark() ? pal_dark : pal_light;
+    g_hc = sg_hc_colors(&g_pal.bg, &g_pal.text, &g_pal.subtle, &g_pal.bar_line, &g_pal.hot, &g_pal.sel);
+    if (g_hc) { g_pal.bar = g_pal.bg; g_pal.sel_line = g_pal.sel; }
+#endif
+}
+#define COL_BG       (g_pal.bg)
+#define COL_BAR      (g_pal.bar)
+#define COL_BAR_LINE (g_pal.bar_line)
+#define COL_TEXT     (g_pal.text)
+#define COL_SUBTLE   (g_pal.subtle)
+#define COL_SEL      (g_pal.sel)
+#define COL_SEL_LINE (g_pal.sel_line)
+#define COL_HOT      (g_pal.hot)
 
 struct adapter {
     char dev[32], type[24], state[24], mac[32], conn[128], uuid[64], driver[64];
@@ -1120,7 +1142,7 @@ static void on_paint(HWND hwnd)
                 draw_shield(dc, cr.left, (BAR_H - 14) / 2);
                 cr.left += 20;
             }
-            SetTextColor(dc, COL_TEXT);
+            SetTextColor(dc, i == g_hot_cmd ? sg_hc_on_hl(COL_TEXT) : COL_TEXT);
             DrawTextW(dc, t, -1, &cr, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         }
     }
@@ -1151,10 +1173,10 @@ static void on_paint(HWND hwnd)
         status_text(a, st, 128);
         desc_text(a, desc, 128);
         t = tr; t.left += 70; t.top += 12; t.right -= 8;
-        SelectObject(dc, g_font_bold); SetTextColor(dc, COL_TEXT);
+        SelectObject(dc, g_font_bold); SetTextColor(dc, i == g_sel || i == g_hot ? sg_hc_on_hl(COL_TEXT) : COL_TEXT);
         DrawTextW(dc, a->name, -1, &t, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         t.top += 19;
-        SelectObject(dc, g_font); SetTextColor(dc, COL_SUBTLE);
+        SelectObject(dc, g_font); SetTextColor(dc, i == g_sel || i == g_hot ? sg_hc_on_hl(COL_SUBTLE) : COL_SUBTLE);
         DrawTextW(dc, st, -1, &t, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         t.top += 17;
         DrawTextW(dc, desc, -1, &t, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -1298,6 +1320,14 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     }
+    case WM_SETTINGCHANGE: case WM_SYSCOLORCHANGE:
+        if (sg_mode_changed(msg, lp) || sg_hc_changed(msg, wp))
+        {
+            load_palette();
+            sg_mode_title(hwnd, sg_apps_dark());
+            InvalidateRect(hwnd, NULL, FALSE);
+        }
+        break;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -1418,6 +1448,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmdline, int show)
     RegisterClassW(&wc);
     g_main = CreateWindowExW(0, wc.lpszClassName, L"Network Connections", WS_OVERLAPPEDWINDOW,
                              CW_USEDEFAULT, CW_USEDEFAULT, 700, 420, NULL, NULL, inst, NULL);
+    load_palette();
+    sg_mode_title(g_main, sg_apps_dark());
     ShowWindow(g_main, show);
     UpdateWindow(g_main);
     SetTimer(g_main, 1, 5000, NULL);

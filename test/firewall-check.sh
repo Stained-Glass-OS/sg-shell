@@ -56,7 +56,7 @@ python3 "$HERE/src/settings/gen-icon.py" "$B/sg-settings.ico" && \
 x86_64-w64-mingw32-windres -I "$HERE/src/settings" -I "$B" "$HERE/src/settings/settings.rc" -O coff -o "$B/sres.o" && \
 python3 "$HERE/src/sg-net-icon.py" "$B/sg-net.ico" && \
 x86_64-w64-mingw32-windres -I "$HERE/src" -I "$B" "$HERE/src/sg-net.rc" -O coff -o "$B/nres.o" || { fail "resources did not build"; exit 1; }
-LIBS="-lcomctl32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lmsimg32 -liphlpapi -lws2_32 -lole32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool"
+LIBS="-lcomctl32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lmsimg32 -liphlpapi -lws2_32 -lole32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool -loleaut32 -loleacc -lsapi -lwinmm"
 # shellcheck disable=SC2086
 x86_64-w64-mingw32-gcc $CF $MD -o "$B/sg-control64.exe" "$HERE"/src/control/*.c "$B/res.o" $LIBS && \
 x86_64-w64-mingw32-gcc $CF $MD -o "$B/sg-settings64.exe" "$HERE"/src/control/*.c "$B/sres.o" $LIBS && \

@@ -15,6 +15,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 #include "settings.h"
+#include "../sg-mode.h"
 #include <commdlg.h>
 
 #define FW_DOCS L"https://freesoft.page/docs/guide/07-firewall.html"
@@ -509,6 +510,17 @@ struct prompt {
     int result;     /* 1 allow, 0 cancel */
 };
 static struct prompt *g_prompt;
+/* the question's own colours: the app mode's (dark: light text on the dark window; GitHub #39) */
+#ifdef SG_MUTANT_FW_PROMPT_LIGHT_ONLY
+#define FWP_DARK FALSE
+#define FWP_TEXT RGB(0, 0, 0)
+#else
+#define FWP_DARK (g_dark || g_hc)
+#define FWP_TEXT GetSysColor(COLOR_WINDOWTEXT)
+#endif
+#define FWP_BAND (g_hc ? GetSysColor(COLOR_WINDOW) : FWP_DARK ? RGB(0x2B, 0x2B, 0x2B) : RGB(0xF0, 0xF0, 0xF0))
+#define FWP_HEAD (g_hc ? GetSysColor(COLOR_WINDOWTEXT) : FWP_DARK ? RGB(0x9C, 0xBE, 0xFF) : RGB(0x1e, 0x39, 0x87))
+#define FWP_LINK (FWP_DARK ? COL_LINK : RGB(0x00, 0x66, 0xcc))
 enum { ID_FW_ALLOW = 100, ID_FW_PRIV, ID_FW_PUB, ID_FW_RISKS };
 
 static LRESULT CALLBACK prompt_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -523,16 +535,16 @@ static LRESULT CALLBACK prompt_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         GetClientRect(hwnd, &rc);
         band = rc; band.bottom = S(64);
         FillRect(dc, &rc, GetSysColorBrush(COLOR_WINDOW));
-        { HBRUSH b = CreateSolidBrush(RGB(0xF0, 0xF0, 0xF0)); FillRect(dc, &band, b); DeleteObject(b); }
+        { HBRUSH b = CreateSolidBrush(FWP_BAND); FillRect(dc, &band, b); DeleteObject(b); }
         draw_icon(dc, IC_SHIELD, S(16), S(14), S(36));
         SetBkMode(dc, TRANSPARENT);
         SelectObject(dc, g_font_head);
-        SetTextColor(dc, RGB(0x1e, 0x39, 0x87));
+        SetTextColor(dc, FWP_HEAD);
         band.left = S(64); band.right -= S(12);
         DrawTextW(dc, L"Stained Glass Firewall has blocked some features of this app", -1, &band,
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         SelectObject(dc, g_font_body);
-        SetTextColor(dc, RGB(0, 0, 0));
+        SetTextColor(dc, FWP_TEXT);
         _snwprintf(line, ARRAYSIZE(line), L"Stained Glass Firewall has blocked some features of %ls on all public and private networks.", p->name);
         rc.left = S(20); rc.top = S(78); rc.right -= S(20); rc.bottom = rc.top + S(40);
         DrawTextW(dc, line, -1, &rc, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
@@ -556,8 +568,15 @@ static LRESULT CALLBACK prompt_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN:
         SetBkColor((HDC)wp, GetSysColor(COLOR_WINDOW));
-        if (GetDlgCtrlID((HWND)lp) == ID_FW_RISKS) SetTextColor((HDC)wp, RGB(0x00, 0x66, 0xcc));
+        SetTextColor((HDC)wp, GetDlgCtrlID((HWND)lp) == ID_FW_RISKS ? FWP_LINK : FWP_TEXT);
         return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
+    case WM_SETTINGCHANGE: case WM_SYSCOLORCHANGE:
+        if (sg_mode_changed(msg, lp) || sg_hc_changed(msg, wp)) {
+            pal_load();
+            sg_mode_title(hwnd, g_dark);
+            RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+        }
+        break;
     case WM_COMMAND:
         switch (LOWORD(wp)) {
         case ID_FW_ALLOW: {
@@ -687,6 +706,8 @@ int firewall_prompt_main(const WCHAR *ask)
                            WS_POPUP | WS_CAPTION | WS_SYSMENU, (GetSystemMetrics(SM_CXSCREEN) - w) / 2,
                            (GetSystemMetrics(SM_CYSCREEN) - h) / 2, w, h, NULL, NULL, g_inst, NULL);
     if (!hwnd) return 1;
+    pal_load();
+    sg_mode_title(hwnd, g_dark);
     {
         RECT rc;
         int cw;
