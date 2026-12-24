@@ -8,6 +8,12 @@ override_dh_auto_build:
 
 override_dh_auto_test:
 
+# File Sharing is sg-admind's to enable (the first shared folder), never the package's: it
+# Conflicts= with Debian's smbd.service, so starting it -- even with its condition unmet --
+# stopped the Samba server the machine already ran (i1749)
+override_dh_installsystemd:
+	dh_installsystemd -Xsg-fileshare.service
+
 override_dh_auto_install:
 	install -d debian/sg-shell/usr/libexec/stained-glass/shell
 	install -m0755 build/sg-start64.exe build/sg-start32.exe \

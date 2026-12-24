@@ -8,6 +8,16 @@ if [ "$1" = configure ]; then
     systemctl try-restart geoclue.service >/dev/null 2>&1 || true
 fi
 
+# File Sharing with no folder shared (no configuration of ours) is off: 0.1.0-349 to -382 enabled
+# and started it at every upgrade, which stopped the machine's own Samba (Conflicts=). It is on again.
+if [ "$1" = configure ] && [ ! -e /etc/samba/stained-glass-server.conf ] &&
+   [ -L /etc/systemd/system/multi-user.target.wants/sg-fileshare.service ]; then
+    systemctl disable sg-fileshare.service >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ] && systemctl is-enabled --quiet smbd.service 2>/dev/null; then
+        systemctl start smbd.service >/dev/null 2>&1 || true
+    fi
+fi
+
 # Fonts in Wine's data directory came or went (this package's, or wine-sg's: the trigger on
 # /opt/wine-sg/share/wine/fonts). Installed on Windows, a font is in HKLM's Fonts key for the next
 # program; here a program of the Windows system's own account (SYSTEM) brings that key up to date

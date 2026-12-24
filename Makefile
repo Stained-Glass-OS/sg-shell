@@ -564,6 +564,7 @@ test: build
 	@sh test/settings-teardown-check.sh
 	@sh test/recovery-check.sh
 	@sh test/admind-check.sh
+	@sh test/fileshare-package-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]
 	@sh test/format-check.sh
 	@sh test/shellnew-check.sh
 	@sh test/store-catalog-check.sh; rc=$$?; [ $$rc = 0 ] || [ $$rc = 77 ]

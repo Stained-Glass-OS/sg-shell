@@ -1,3 +1,14 @@
+sg-shell (0.1.0-383) unstable; urgency=medium
+
+  * An upgrade no longer stops the machine's own Samba (ledger i1749): debhelper's defaults enabled
+    and started sg-fileshare.service, which Conflicts= with smbd.service, although only sg-admind
+    may turn it on (the first shared folder). The package now installs it without enabling or
+    starting it; with no folder shared, the postinst takes back the enablement of 0.1.0-349 to
+    -382 and starts smbd again where it is enabled. Gate test/fileshare-package-check.sh (mutants
+    SG_MUTANT_FILESHARE_ENABLED, SG_MUTANT_FILESHARE_KEPT).
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Wed, 23 Dec 2026 19:32:07 -0800
+
 sg-shell (0.1.0-382) unstable; urgency=medium
 
   * test: checks end only their own processes (ledger i1716). render-check (pkill -f sg-taskbar64),
