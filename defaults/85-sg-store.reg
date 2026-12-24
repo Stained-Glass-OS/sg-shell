@@ -623,8 +623,8 @@ Windows Registry Editor Version 5.00
 "Category"="Media"
 "Colour"=dword:00f9a825
 "Tier"="windows"
-"Source"="pin:https://aimp.ru/files/desktop/builds/aimp_5.40.2731_w64.exe|715b781bd09e08c059ce0495a3a3f2ba540f35168c95cc1ec928f93340140e4b|exe|/AUTO /SILENT"
-"PinVersion"="5.40.2731"
+"Source"="pin:https://aimp.ru/files/desktop/builds/aimp_5.40.2732_w64.exe|d4203429c334b794f2726208141a3934222cad57cdb8436e7cd93cb6f6295484|exe|/AUTO /SILENT"
+"PinVersion"="5.40.2732"
 "DetectName"="AIMP"
 "Icon"="https://www.aimp.ru/v2/theme/images/tile180.png"
 

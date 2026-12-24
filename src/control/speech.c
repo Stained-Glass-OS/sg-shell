@@ -30,7 +30,6 @@
 #include <shellapi.h>
 
 #define SPEECH_KEY L"Software\\Stained Glass\\Speech"
-#define MODEL_BYTES 672807563ULL
 
 enum {
     CMD_ENABLED = CMD_PAGE_FIRST + 1, CMD_RETRY, CMD_MIC, CMD_TEST, CMD_HOLD, CMD_HOLDKEY,
@@ -74,13 +73,34 @@ static const char *speech_dir(void)
     return dir;
 }
 
+/* The model's sizes, from the file sg-session makes of its pin (speech/model-info.py), so what the page
+ * says changes with it: the download and what it takes on the disk. 0: not known (an older sg-session),
+ * and the page then names no size. */
+static void model_sizes(ULONGLONG *download, ULONGLONG *installed)
+{
+    char path[MAX_PATH], *text, *p;
+    *download = *installed = 0;
+#ifdef SG_MUTANT_SPEECH_SIZE_FIXED
+    *download = *installed = 672807563ULL;
+    return;
+#endif
+    if (!GetEnvironmentVariableA("SG_SPEECH_INFO", path, MAX_PATH))
+        lstrcpyA(path, "/usr/lib/stained-glass/speech/model.info");
+    if (!(text = read_unix_file(path, NULL))) return;
+    if ((p = strstr(text, "DOWNLOAD "))) *download = _strtoui64(p + 9, NULL, 10);
+    if ((p = strstr(text, "INSTALLED "))) *installed = _strtoui64(p + 10, NULL, 10);
+    free(text);
+}
+
 enum model_state { MS_MISSING, MS_INSTALLED, MS_DOWNLOADING, MS_FAILED };
 
 static enum model_state model_state(ULONGLONG *done, ULONGLONG *total, WCHAR *msg, int cch)
 {
     char path[MAX_PATH + 64], *text, *line, *next;
     enum model_state st = MS_MISSING;
-    *done = 0; *total = MODEL_BYTES;
+    ULONGLONG download, installed;
+    model_sizes(&download, &installed);
+    *done = 0; *total = installed;
     if (msg) msg[0] = 0;
     /* the sg-speech-model-parakeet package's copy, then sg-speechd's download */
     if (!GetEnvironmentVariableA("SG_SPEECH_PACKAGED_DIR", path, MAX_PATH))
@@ -89,6 +109,7 @@ static enum model_state model_state(ULONGLONG *done, ULONGLONG *total, WCHAR *ms
     if (unix_path_exists(path)) { *done = *total; return MS_INSTALLED; }
     _snprintf(path, sizeof(path), "%s/parakeet-tdt-0.6b-v3-int8/.verified", speech_dir());
     if (unix_path_exists(path)) { *done = *total; return MS_INSTALLED; }
+    *total = download;
     _snprintf(path, sizeof(path), "%s/status", speech_dir());
     if (!(text = read_unix_file(path, NULL))) return MS_MISSING;
     for (line = text; line && *line; line = next) {
@@ -99,11 +120,11 @@ static enum model_state model_state(ULONGLONG *done, ULONGLONG *total, WCHAR *ms
             else if (!strcmp(line + 6, "installed")) st = MS_INSTALLED;
         }
         else if (!strncmp(line, "DONE ", 5)) *done = _strtoui64(line + 5, NULL, 10);
-        else if (!strncmp(line, "TOTAL ", 6)) *total = _strtoui64(line + 6, NULL, 10);
+        else if (!strncmp(line, "TOTAL ", 6) && st == MS_DOWNLOADING) *total = _strtoui64(line + 6, NULL, 10);
         else if (!strncmp(line, "MESSAGE ", 8) && msg) MultiByteToWideChar(CP_UTF8, 0, line + 8, -1, msg, cch);
     }
     free(text);
-    if (!*total) *total = MODEL_BYTES;
+    if (!*total) *total = download;
     return st;
 }
 
@@ -211,14 +232,18 @@ static void tell_toolbar(const WCHAR *verb)
 static void status_text(WCHAR *out, int cch, BOOL *show_progress, BOOL *show_retry)
 {
     ULONGLONG done, total;
-    WCHAR size[32], got[32], msg[256];
+    WCHAR size[32], got[32], msg[256], paren[40] = L"", of[40] = L"";
     enum model_state st = model_state(&done, &total, msg, ARRAYSIZE(msg));
     format_size(total, size, ARRAYSIZE(size));
+    if (total) {
+        _snwprintf(paren, ARRAYSIZE(paren), L" (%ls)", size);
+        _snwprintf(of, ARRAYSIZE(of), L" of %ls", size);
+    }
     *show_progress = *show_retry = FALSE;
     g_downloading = st == MS_DOWNLOADING;
     switch (st) {
     case MS_INSTALLED:
-        _snwprintf(out, cch, L"The speech model is installed on this computer (%ls).", size);
+        _snwprintf(out, cch, L"The speech model is installed on this computer%ls.", paren);
         break;
     case MS_DOWNLOADING:
         format_size(done, got, ARRAYSIZE(got));
@@ -232,12 +257,12 @@ static void status_text(WCHAR *out, int cch, BOOL *show_progress, BOOL *show_ret
     default:
         if (setting(L"Enabled", 0))
         {
-            _snwprintf(out, cch, L"Voice typing needs its speech model, a one-time download of %ls.", size);
+            _snwprintf(out, cch, L"Voice typing needs its speech model, a one-time download%ls.", of);
             *show_retry = TRUE;
         }
         else
-            _snwprintf(out, cch, L"Turning voice typing on downloads its speech model once (%ls). "
-                                 L"It stays on this computer, for everyone who uses it.", size);
+            _snwprintf(out, cch, L"Turning voice typing on downloads its speech model once%ls. "
+                                 L"It stays on this computer, for everyone who uses it.", paren);
     }
     out[cch - 1] = 0;
 }
@@ -638,7 +663,7 @@ void dump_speech(void)
     wprintf(L"speech.model=%ls\n", states[st]);
     if (st == MS_DOWNLOADING) wprintf(L"speech.model.progress=%llu/%llu\n", done, total);
     if (st == MS_FAILED) wprintf(L"speech.model.error=%ls\n", msg);
-    wprintf(L"speech.model.size=%ls\n", size);
+    wprintf(L"speech.model.size=%ls\n", total ? size : L"unknown");
     wprintf(L"speech.microphone=%ls\n", mic[0] ? mic : L"default");
     wprintf(L"speech.shortcut=Win+H\n");
     wprintf(L"speech.hold_to_talk=%ls\n", setting(L"HoldToTalk", 0) ? L"on" : L"off");

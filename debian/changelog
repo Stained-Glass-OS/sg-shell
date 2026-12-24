@@ -1,3 +1,13 @@
+sg-shell (0.1.0-384) unstable; urgency=medium
+
+  * Control Panel > Speech Recognition says what the speech model's download takes, from the file
+    sg-session makes of its pin (/usr/lib/stained-glass/speech/model.info, 0.1.0-358): it still named the
+    size of the old download, 641.6 MB for 445.7. Without that file it names no size. Gate
+    dictate-check, mutant SG_MUTANT_SPEECH_SIZE_FIXED.
+  * Store: AIMP 5.40.2732 pinned (ledger i1764): the build before it is gone from its maker's server.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Thu, 24 Dec 2026 12:44:51 -0800
+
 sg-shell (0.1.0-383) unstable; urgency=medium
 
   * An upgrade no longer stops the machine's own Samba (ledger i1749): debhelper's defaults enabled

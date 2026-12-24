@@ -381,7 +381,8 @@ CTL="$HERE/build/sg-control64.exe"
 if [ -f "$CTL" ]; then
     # no packaged model: the host's own (sg-speech-model-parakeet in
     # /usr/share/stained-glass-speech) would count as installed
-    export SG_SPEECH_DIR="$T/speech" FAKE_DL_STEP=4 SG_SPEECH_PACKAGED_DIR="$T/nopkg"
+    export SG_SPEECH_DIR="$T/speech" FAKE_DL_STEP=4 SG_SPEECH_PACKAGED_DIR="$T/nopkg" SG_SPEECH_INFO="$T/model.info"
+    printf 'DOWNLOAD 467363284\nINSTALLED 672807563\n' > "$SG_SPEECH_INFO"
     mkdir -p "$SG_SPEECH_DIR" "$T/nopkg"
     ctl() { wine "$CTL" "$@" 2>/dev/null </dev/null | tr -d '\r'; }
     val() { printf '%s\n' "$1" | sed -n "s/^speech\.$2=//p" | head -1; }
@@ -389,11 +390,17 @@ if [ -f "$CTL" ]; then
     out=$(ctl --dump speech)
     [ "$(val "$out" enabled)/$(val "$out" model)/$(val "$out" insert)/$(val "$out" hold_key)/$(val "$out" continuous)" = "off/missing/type/Right Ctrl/on" ] \
         && pass "Speech --dump: the defaults (off, no model, typing, Right Ctrl, continuous)" || fail "defaults: $out"
-    [ "$(val "$out" model.size)" = "641.6 MB" ] && pass "Speech --dump: the download's size" || fail "size: $(val "$out" model.size)"
+    # the size is the one sg-session's file has (SG_SPEECH_INFO), whatever it is; without the file, none is named
+    [ "$(val "$out" model.size)" = "445.7 MB" ] && pass "Speech --dump: the download's size, from sg-session's file" || fail "size: $(val "$out" model.size)"
+    printf 'DOWNLOAD 104857600\nINSTALLED 209715200\n' > "$T/info2"
+    [ "$(val "$(SG_SPEECH_INFO="$T/info2" ctl --dump speech)" model.size)" = "100.0 MB" ] && pass "...and follows it when it changes" \
+        || fail "a changed size: $(val "$(SG_SPEECH_INFO="$T/info2" ctl --dump speech)" model.size)"
+    [ "$(val "$(SG_SPEECH_INFO="$T/none" ctl --dump speech)" model.size)" = unknown ] && pass "...and is not made up when there is none" \
+        || fail "no size file: $(val "$(SG_SPEECH_INFO="$T/none" ctl --dump speech)" model.size)"
     # the model as a package (sg-speech-model-parakeet): installed, nothing to download
     mkdir -p "$T/pkg/parakeet-tdt-0.6b-v3-int8"; : > "$T/pkg/parakeet-tdt-0.6b-v3-int8/.verified"
     out=$(SG_SPEECH_PACKAGED_DIR="$T/pkg" ctl --dump speech)
-    [ "$(val "$out" model)" = installed ] && pass "Speech --dump: the packaged model counts as installed" \
+    [ "$(val "$out" model)/$(val "$out" model.size)" = "installed/641.6 MB" ] && pass "Speech --dump: the packaged model counts as installed" \
         || fail "packaged model: $(val "$out" model)"
     speech Enabled 1; speech InsertMethod 1; speech HoldToTalk 1; speech HoldKey 165; speech Continuous 0
     speech SpokenPunctuation 0; speech RemoveFillers 0; speech FormatNumbers 0; speech AutoPunctuation 0
