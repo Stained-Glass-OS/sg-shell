@@ -224,11 +224,14 @@ BOOL name_matches(const WCHAR *display, const WCHAR *patterns)
     return hit;
 }
 
-/* Read the DisplayVersion (and, when icon is given, the DisplayIcon) of the
- * first Uninstall entry whose DisplayName is the app's (HKLM,
- * HKLM\WOW6432Node, HKCU and HKCU\Software\WOW6432Node -- where Wine files a
- * 32-bit installer's per-user entry: Kdenlive's, BleachBit's). */
-static BOOL find_installed_entry(const WCHAR *needle, WCHAR *version, int cch, WCHAR *icon, int icch)
+/* The Uninstall entries (HKLM, HKLM\WOW6432Node, HKCU and HKCU\Software\WOW6432Node -- where Wine files a
+ * 32-bit installer's per-user entry: Kdenlive's, BleachBit's), one after the other: what() is asked
+ * about each until it says TRUE. */
+typedef struct { WCHAR name[256], version[64], icon[MAX_PATH]; BOOL hidden; } entry_t;
+
+int g_entry_walks;      /* how often they were read from the registry (the dump, for the gate) */
+
+static BOOL each_entry(BOOL (*what)(HKEY item, const WCHAR *name, void *ctx), void *ctx)
 {
     static const struct { HKEY root; const WCHAR *path; } roots[] = {
         { HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall" },
@@ -239,26 +242,105 @@ static BOOL find_installed_entry(const WCHAR *needle, WCHAR *version, int cch, W
 #endif
     };
     unsigned r;
-    version[0] = 0;
-    if (!needle[0]) return FALSE;
-    for (r = 0; r < ARRAYSIZE(roots); r++) {
+    BOOL done = FALSE;
+    g_entry_walks++;
+    for (r = 0; r < ARRAYSIZE(roots) && !done; r++) {
         HKEY key, item;
         DWORD i, n;
         WCHAR sub[256], name[256];
         if (RegOpenKeyExW(roots[r].root, roots[r].path, 0, KEY_READ, &key)) continue;
-        for (i = 0; n = ARRAYSIZE(sub), !RegEnumKeyExW(key, i, sub, &n, NULL, NULL, NULL, NULL); i++) {
+        for (i = 0; !done && (n = ARRAYSIZE(sub), !RegEnumKeyExW(key, i, sub, &n, NULL, NULL, NULL, NULL)); i++) {
             if (RegOpenKeyExW(key, sub, 0, KEY_READ, &item)) continue;
             reg_str(item, L"DisplayName", name, ARRAYSIZE(name));
-            if (name_matches(name, needle) && !hidden_entry(item)) {
-                reg_str(item, L"DisplayVersion", version, cch);
-                if (icon) reg_str(item, L"DisplayIcon", icon, icch);
-                RegCloseKey(item);
-                RegCloseKey(key);
-                return TRUE;
-            }
+            done = what(item, name, ctx);
             RegCloseKey(item);
         }
         RegCloseKey(key);
+    }
+    return done;
+}
+
+/* Looking at the whole catalogue (detect_begin .. detect_end, on one thread), the entries are read once and kept:
+ * read again for each of 500 apps, with 40 programs installed, the store took seconds to open -- half a minute on
+ * a busy machine -- and as long each time its window came forward. */
+static entry_t *g_entries;
+static int g_nentries, g_entries_max;
+static volatile LONG g_entries_thread;      /* whose they are, 0: nobody is looking at the catalogue */
+
+static BOOL keep_entry(HKEY item, const WCHAR *name, void *ctx)
+{
+    entry_t *e;
+    if (!name[0]) return FALSE;
+    if (g_nentries == g_entries_max) {
+        int max = g_entries_max ? g_entries_max * 2 : 128;
+        entry_t *more = g_entries ? HeapReAlloc(GetProcessHeap(), 0, g_entries, max * sizeof(*more))
+                                  : HeapAlloc(GetProcessHeap(), 0, max * sizeof(*more));
+        if (!more) { *(BOOL *)ctx = FALSE; return TRUE; }
+        g_entries = more;
+        g_entries_max = max;
+    }
+    e = &g_entries[g_nentries++];
+    lstrcpynW(e->name, name, ARRAYSIZE(e->name));
+    reg_str(item, L"DisplayVersion", e->version, ARRAYSIZE(e->version));
+    reg_str(item, L"DisplayIcon", e->icon, ARRAYSIZE(e->icon));
+    e->hidden = hidden_entry(item);
+    return FALSE;
+}
+
+void detect_begin(void)
+{
+    BOOL whole = TRUE;
+#ifdef SG_MUTANT_NOENTRYLIST
+    return;
+#endif
+    /* another thread's: this one reads them as they are */
+    if (InterlockedCompareExchange(&g_entries_thread, GetCurrentThreadId(), 0)) return;
+    g_nentries = 0;
+    each_entry(keep_entry, &whole);
+    if (!whole) g_entries_thread = 0;
+}
+
+void detect_end(void)
+{
+    if (g_entries_thread == (LONG)GetCurrentThreadId()) g_entries_thread = 0;
+}
+
+/* an entry was written or taken away while the catalogue is looked at */
+static void entries_changed(void)
+{
+#ifndef SG_MUTANT_STALEENTRIES
+    if (g_entries_thread != (LONG)GetCurrentThreadId()) return;
+    detect_end();
+    detect_begin();
+#endif
+}
+
+struct wanted { const WCHAR *needle; WCHAR *version, *icon; int cch, icch; };
+
+static BOOL wanted_entry(HKEY item, const WCHAR *name, void *ctx)
+{
+    struct wanted *w = ctx;
+    if (!name_matches(name, w->needle) || hidden_entry(item)) return FALSE;
+    reg_str(item, L"DisplayVersion", w->version, w->cch);
+    if (w->icon) reg_str(item, L"DisplayIcon", w->icon, w->icch);
+    return TRUE;
+}
+
+/* Read the DisplayVersion (and, when icon is given, the DisplayIcon) of the
+ * first Uninstall entry whose DisplayName is the app's. */
+static BOOL find_installed_entry(const WCHAR *needle, WCHAR *version, int cch, WCHAR *icon, int icch)
+{
+    struct wanted w = { needle, version, icon, cch, icch };
+    int i;
+    version[0] = 0;
+    if (!needle[0]) return FALSE;
+    if (g_entries_thread != (LONG)GetCurrentThreadId()) return each_entry(wanted_entry, &w);
+    for (i = 0; i < g_nentries; i++) {
+        const entry_t *e = &g_entries[i];
+        if (e->hidden || !name_matches(e->name, needle)) continue;
+        lstrcpynW(version, e->version, cch);
+        if (icon) lstrcpynW(icon, e->icon, icch);
+        return TRUE;
     }
     return FALSE;
 }
@@ -332,6 +414,7 @@ static void register_installed_ex(const app_t *a, const WCHAR *version, BOOL wai
     }
     RegSetValueExW(key, L"SgStoreEntry", 0, REG_DWORD, (const BYTE *)&one, sizeof(one));
     RegCloseKey(key);
+    entries_changed();
 }
 
 static void register_installed(const app_t *a, const WCHAR *version)

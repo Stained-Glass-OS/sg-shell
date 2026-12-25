@@ -403,6 +403,7 @@ static void dump(void)
     dumpf(f, L"search %ls\n", g_query);
     dumpf(f, L"category %ls\n", g_cats[g_cat]);
     dumpf(f, L"catalog %d\n", g_napps);
+    dumpf(f, L"walks %d\n", g_entry_walks);
     for (i = 0; i < g_napps; i++) {
         app_t *a = &g_apps[i];
         dumpf(f, L"app %ls tier=%ls method=%ls state=%ls installed=%ls available=%ls category=%ls section=%ls name=%ls\n",
@@ -531,10 +532,10 @@ static void load_all(BOOL check_updates)
     int i;
     WCHAR err[512];
     g_napps = catalog_load(g_apps, MAX_APPS);
-    for (i = 0; i < g_napps; i++) {
-        app_detect(&g_apps[i]);
-        if (check_updates) app_check_update(&g_apps[i], err, ARRAYSIZE(err));
-    }
+    detect_begin();
+    for (i = 0; i < g_napps; i++) app_detect(&g_apps[i]);
+    detect_end();
+    for (i = 0; check_updates && i < g_napps; i++) app_check_update(&g_apps[i], err, ARRAYSIZE(err));
     link_pairs();
 }
 
@@ -544,8 +545,10 @@ static void redetect(void)
 {
     int i;
     if (g_busy >= 0) return;
+    detect_begin();
     for (i = 0; i < g_napps; i++)
         if (g_apps[i].state != AST_FAILED && !g_apps[i].queued) app_detect(&g_apps[i]);
+    detect_end();
 }
 
 /* ---- installing on a worker thread ----------------------------------------------------------------- */
