@@ -36,11 +36,13 @@ WINE_DIR="${SG_WINE_DIR:-/opt/wine-sg}"
 EXE="${SG_WORDPAD_EXE:-$HERE/build/sg-wordpad64.exe}"
 OUT="$HERE/build"
 RC=0; DPY="${SG_WORDPAD_DPY:-197}"; XP=""
-pass() { echo "PASS  $*"; }
-fail() { echo "FAIL  $*"; RC=1; }
+# every row that can be there is counted: one that did not run is a failure at the end (WANT_ROWS)
+ROWS=0; WANT_ROWS=92
+pass() { echo "PASS  $*"; ROWS=$((ROWS + 1)); }
+fail() { echo "FAIL  $*"; RC=1; ROWS=$((ROWS + 1)); }
 
 MINGW="${MINGW:-x86_64-w64-mingw32-gcc}"
-for need in Xvfb xdotool import convert python3 "$MINGW"; do command -v "$need" >/dev/null || { echo "SKIP: $need missing"; exit 77; }; done
+for need in Xvfb xdotool xwininfo unzip import convert python3 "$MINGW"; do command -v "$need" >/dev/null || { echo "SKIP: $need missing"; exit 77; }; done
 python3 -c 'import PIL' 2>/dev/null || { echo "SKIP: python3-pil missing"; exit 77; }
 if [ -x "$WINE_DIR/bin/wine" ]; then WINE="$WINE_DIR/bin/wine"; WINESERVER="$WINE_DIR/bin/wineserver"
 elif [ -x "$WINE_DIR/wine" ]; then WINE="$WINE_DIR/wine"; WINESERVER="$WINE_DIR/server/wineserver"
@@ -68,6 +70,9 @@ for r in "$HERE"/theme/5*.reg; do w regedit /S "$(w winepath -w "$r" 2>/dev/null
 reg() { w reg add "$@" /f >/dev/null 2>&1; }
 reg 'HKCU\Software\Wine\Explorer' /v Desktop /d shell
 reg 'HKCU\Software\Wine\Explorer\Desktops' /v shell /d 1280x800
+# programs are started here from the script, not by the person: the foreground lock (wine-sg 9930, on in a new
+# account) would keep one that starts just after keys were typed behind the desktop, and its keys went nowhere
+reg 'HKCU\Control Panel\Desktop' /v ForegroundLockTimeout /t REG_DWORD /d 0
 WEXE=$(w winepath -w "$EXE" 2>/dev/null | tr -d '\r')
 # App Paths as defaults/68-sg-wordpad.reg has them, pointing at this build.
 reg 'HKLM\Software\Microsoft\Windows\CurrentVersion\App Paths\wordpad.exe' /ve /d "$WEXE"
@@ -93,8 +98,26 @@ running() { [ -n "$(sg_own_pids sg-wordpad64.exe)" ]; }   # this gate's, never t
 quit() { sg_kill_own sg-wordpad64.exe; i=0; while running && [ $i -lt 20 ]; do sleep 0.3; i=$((i + 1)); done; rm -f "$D"; }
 start() { quit; SG_WORDPAD_DUMP='C:\wp.dump' w "$@" >/dev/null 2>&1 & }
 front() { w 'C:\probe.exe' activate "$1" >/dev/null 2>&1; sleep 0.6; }
-saveas() {          # F12, type the Windows path, Enter
-    xdotool key F12; sleep 1.5; xdotool type --delay 30 "$1"; xdotool key Return; sleep 2
+box() { xwininfo -root -tree | grep -c "\"$1\""; }
+wait_box() {        # title 1|0: until that dialog is there, or gone (30 s)
+    i=0; while [ "$(box "$1")" != "$2" ] && [ $i -lt 150 ]; do sleep 0.2; i=$((i + 1)); done; [ "$(box "$1")" = "$2" ]
+}
+savebox() {         # the open Save As box: type the Windows path, Enter, and wait for the file
+    wait_box "Save As" 1 || { fail "no Save As box for $1"; return; }
+    sleep 0.7; xdotool key ctrl+a; xdotool type --delay 30 "$1"; sleep 0.3; xdotool key Return
+    wait_box "Save As" 0 || { fail "the Save As box stays open for $1"; shot fail-saveas; xdotool key Escape; sleep 1; return; }
+    f="$C/$(printf '%s' "${1#c:}" | tr '\\' /)"
+    case $1 in *.txt) ;; *) i=0; while [ ! -s "$f" ] && [ $i -lt 75 ]; do sleep 0.2; i=$((i + 1)); done ;; esac
+    sleep 0.8
+}
+saveas() { xdotool key F12; savebox "$1"; }
+# rows FILE OUTPUT WHAT NAME...: one row for each NAME, "NAME yes" in OUTPUT; a FILE that is not there fails them all
+rows() {
+    file=$1; o=$2; what=$3; shift 3
+    for k in "$@"; do
+        [ -s "$file" ] || { fail "$what: $k (nothing was saved)"; continue; }
+        grep -q "^$k yes" "$o" && pass "$what: $k" || fail "$what: $k missing"
+    done
 }
 
 # --- 1. the Windows names --------------------------------------------------------------------
@@ -219,8 +242,7 @@ for k in "red text:20" "yellow mark:200" "picture red:5000" "picture blue:5000";
 done
 [ "$(dv bold)" = 1 ] && [ "$(dv size)" = 16 ] && pass "the heading is bold 16 pt (its style, following basedOn)" || fail "heading: bold=$(dv bold) size=$(dv size)"
 saveas 'c:\t\out.docx'
-if [ -f "$C/t/out.docx" ]; then
-    python3 - "$C/t/out.docx" > "$T/docx.out" <<'EOF'
+python3 - "$C/t/out.docx" > "$T/docx.out" <<'EOF'
 import io, re, sys, zipfile
 from PIL import Image
 z = zipfile.ZipFile(sys.argv[1])
@@ -237,6 +259,12 @@ has("superscript", 'w:vertAlign w:val="superscript"' in d)
 has("centred", any("Centred big" in p and 'w:jc w:val="center"' in p for p in paras))
 has("list", d.count("<w:numPr>") >= 3 and "bullet" in z.read("word/numbering.xml").decode())
 has("accent", "caf\u00e9" in d)
+kinds = re.findall(r'<w:numFmt w:val="(\w+)"/>', z.read("word/numbering.xml").decode())
+has("every list kind", set(kinds) == {"bullet", "decimal", "lowerLetter", "upperLetter", "lowerRoman", "upperRoman"})
+nums = [re.search(r'<w:numId w:val="(\d+)"/>', p) for p in paras]
+has("no space before a list item", not re.search(r"<w:numPr>(?:(?!</w:p>).)*?<w:t[^>]*> ", d))
+has("nothing added at the end", paras[-1].endswith("The end.</w:t></w:r></w:p>"))
+has("list lengths", [len(g) for g in "".join("x" if n else " " for n in nums).split()] == [3, 2, 2, 2, 2, 2])
 pngs = [n for n in z.namelist() if n.startswith("word/media/") and n.endswith(".png")]
 ok = False
 if pngs:
@@ -252,10 +280,7 @@ w = [int(x) for x in re.findall(r'<w:gridCol w:w="(\d+)"/>', t)]
 has("table widths", len(w) == 2 and abs(w[0] - 2000) <= 30 and abs(w[1] - 3000) <= 30)
 has("table bold cell", bool(rows) and re.search(r"<w:b/>.*?Cell B1", rows[0], re.S) is not None and "Cell A1</w:t>" in rows[0])
 EOF
-    for k in zip "heading bold" "italic run" "underline run" "red run" "highlight" "superscript" "centred" "list" "accent" "picture" "table" "table widths" "table bold cell"; do
-        grep -q "^$k yes" "$T/docx.out" && pass "out.docx: $k" || fail "out.docx: $k missing"
-    done
-else fail "Save As .docx wrote nothing"; fi
+rows "$C/t/out.docx" "$T/docx.out" out.docx zip "heading bold" "italic run" "underline run" "red run" "highlight" "superscript" "centred" "list" "accent" "picture" "table" "table widths" "table bold cell" "every list kind" "no space before a list item" "nothing added at the end" "list lengths"
 [ "$(dv format)" = docx ] && pass "saved in the .docx format" || fail "format after saving .docx: $(dv format)"
 
 # --- 4. ODT in and out ---------------------------------------------------------------------------
@@ -265,8 +290,7 @@ sleep 2
 shot odt
 [ "$(dv bold)" = 1 ] && pass "the .odt heading is bold" || fail ".odt heading bold=$(dv bold)"
 saveas 'c:\t\out.odt'
-if [ -f "$C/t/out.odt" ]; then
-    python3 - "$C/t/out.odt" > "$T/odt.out" <<'EOF'
+python3 - "$C/t/out.odt" > "$T/odt.out" <<'EOF'
 import io, re, sys, zipfile
 from PIL import Image
 z = zipfile.ZipFile(sys.argv[1])
@@ -283,6 +307,9 @@ has("bold heading", 'font-weight="bold"' in span("Quarterly"))
 has("italic", 'font-style="italic"' in span("italic"))
 has("red", 'fo:color="#ff0000"' in span("red"))
 has("list", "<text:list " in c and "<text:list-item>" in c)
+has("every list kind", set(re.findall(r'style:num-format="(\w)"', c)) == {"1", "a", "A", "i", "I"} and "<text:list-level-style-bullet" in c)
+has("no space before a list item", not re.search(r"<text:list-item><text:p[^>]*>(<text:span[^>]*>)?(<text:s/>| )", c))
+has("list lengths", [l.count("<text:list-item>") for l in re.findall(r"<text:list .*?</text:list>", c, re.S)] == [2, 1, 2, 2, 2, 2, 2])
 pics = [n for n in z.namelist() if n.startswith("Pictures/")]
 ok = False
 if pics:
@@ -295,10 +322,7 @@ has("table", len(rows) == 2 and all(r.count("<table:table-cell") == 2 for r in r
 cw = [float(x) for x in re.findall(r'style:family="table-column"><style:table-column-properties style:column-width="([0-9.]+)in"', c)]
 has("table widths", len(cw) == 2 and abs(cw[0] - 1.3889) < 0.03 and abs(cw[1] - 2.0833) < 0.03)
 EOF
-    for k in "mimetype first and stored" "bold heading" "italic" "red" "list" "picture" "table" "table widths"; do
-        grep -q "^$k yes" "$T/odt.out" && pass "out.odt: $k" || fail "out.odt: $k missing"
-    done
-else fail "Save As .odt wrote nothing"; fi
+rows "$C/t/out.odt" "$T/odt.out" out.odt "mimetype first and stored" "bold heading" "italic" "red" "list" "picture" "table" "table widths" "every list kind" "no space before a list item" "list lengths"
 
 # --- 5. a picture through RTF --------------------------------------------------------------------
 start "$EXE" 'C:\t\in.docx'
@@ -322,6 +346,19 @@ print(sum(1 for y in range(t, b) for x in range(l, r) if im.getpixel((x, y)) == 
 EOF
 )
 [ "${n:-0}" -ge 5000 ] && pass "reopened, the RTF's picture is there ($n blue pixels)" || fail "picture after the RTF round trip: ${n:-0} blue pixels"
+
+# --- 5b. pictures put in: Insert > Picture, and pasted (wine-sg 8959: crashed by chance) -------------------
+start "$EXE"; wait_dump title "Document - WordPad" 20; sleep 1.5
+click "Picture"
+if wait_box "Select Picture" 1; then sleep 0.7; xdotool type --delay 30 'c:\t\pic.png'; xdotool key Return; wait_box "Select Picture" 0; sleep 1.5; fi
+saveas 'c:\t\inspic.docx'
+unzip -l "$C/t/inspic.docx" 2>/dev/null | grep -q 'word/media/' && pass "Insert > Picture puts the picture in the document" || fail "Insert > Picture: none in the saved file"
+convert "$C/t/pic.png" BMP3:"$C/t/pic.bmp"
+w 'C:\probe.exe' setdib 'C:\t\pic.bmp' >/dev/null 2>&1 & sleep 2
+start "$EXE"; wait_dump title "Document - WordPad" 20; sleep 1.5
+xdotool key ctrl+v; sleep 2
+saveas 'c:\t\pastepic.docx'
+unzip -l "$C/t/pastepic.docx" 2>/dev/null | grep -q 'word/media/' && pass "a picture is pasted into the document" || fail "Paste: no picture in the saved file"
 
 # --- 6. plain text -------------------------------------------------------------------------------
 printf '\377\376' > "$C/t/u16.txt"
@@ -417,7 +454,7 @@ if [ -f "$C/t/in.doc" ]; then
     shot doc
     [ "$(dv format)" = doc ] && pass "a Word 97-2003 document opens (our own reader)" || fail ".doc format: $(dv format)"
     [ "$(dv length)" -ge 150 ] 2>/dev/null && pass "its text is there ($(dv length) characters)" || fail ".doc text length $(dv length)"
-    xdotool key ctrl+s; sleep 1.5; xdotool type --delay 30 'c:\t\fromdoc.docx'; xdotool key Return; sleep 2
+    xdotool key ctrl+s; savebox 'c:\t\fromdoc.docx'
     python3 - "$C/t/fromdoc.docx" > "$T/fromdoc.out" <<'EOF'
 import re, sys, zipfile
 d = zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode()
@@ -430,18 +467,17 @@ has("italic", re.search(r"<w:i/>.*?italic</w:t>", d) is not None)
 has("red", re.search(r'<w:color w:val="FF0000"/>.*?red</w:t>', d) is not None)
 has("centred", any("Centred big" in p and 'w:jc w:val="center"' in p for p in paras))
 has("the accent", "caf\u00e9" in d)
+has("the lists", d.count("<w:numPr>") >= 13)
 t = re.search(r"<w:tbl>.*?</w:tbl>", d, re.S)
 rows = re.findall(r"<w:tr>.*?</w:tr>", t.group(0), re.S) if t else []
 has("the table", len(rows) == 2 and "Cell A1" in rows[0] and "Cell B1" in rows[0] and "Cell B2" in rows[1])
 w = [int(x) for x in re.findall(r'<w:gridCol w:w="(\d+)"/>', t.group(0))] if t else []
 has("its widths", len(w) == 2 and abs(w[0] - 2000) <= 60 and abs(w[1] - 3000) <= 60)
 EOF
-    for k in "the bold cell" "18 pt" "italic" "red" "centred" "the accent" "the table" "its widths"; do
-        grep -q "^$k yes" "$T/fromdoc.out" && pass "from the .doc: $k" || fail "from the .doc: $k missing"
-    done
+    rows "$C/t/fromdoc.docx" "$T/fromdoc.out" "from the .doc" "the bold cell" "18 pt" "italic" "red" "centred" "the accent" "the lists" "the table" "its widths"
     [ "$(dv title)" = "fromdoc.docx - WordPad" ] && pass "Save on a .doc asks where to save it as .docx" || fail "after Save on a .doc: '$(dv title)'"
     quit
-else echo "      (no LibreOffice: the .doc checks are skipped)"; fi
+else fail "no .doc to open: its rows did not run (LibreOffice makes it: soffice)"; fi
 
 # --- 7. printing: /p and print preview ------------------------------------------------------------
 python3 - "$C/t/long.rtf" <<'EOF'
@@ -522,5 +558,6 @@ xdotool key Escape; sleep 0.8
 quit
 
 echo
+[ "$ROWS" = "$WANT_ROWS" ] || { echo "FAIL  $ROWS rows ran, of $WANT_ROWS"; RC=1; }
 [ $RC -eq 0 ] && echo "wordpad-check: all passed" || echo "wordpad-check: FAILED"
 exit $RC

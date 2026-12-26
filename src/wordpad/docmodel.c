@@ -520,6 +520,8 @@ BOOL doc_from_rtf(Doc *d, const char *rtf, size_t len)
     Rtf *r = calloc(1, sizeof(Rtf));
     BOOL ok;
     if (!r) return FALSE;
+    /* RichEdit ends with a NUL: as text it was one more, empty paragraph with every saving */
+    while (len && !rtf[len - 1]) len--;
     r->s = rtf; r->n = len; r->doc = d;
     r->codepage = 1252;
     r->cur.line = 240;
@@ -713,8 +715,34 @@ static void rtf_hex(Buf *b, const BYTE *p, DWORD n)
     }
 }
 
+/* the label of a numbered paragraph: 1. b. IV. */
+static void list_label(int kind, int num, char *out, size_t cch)
+{
+    char digits[32] = "";
+    int n = 0;
+
+    if (kind == LS_LALPHA || kind == LS_UALPHA)
+    {
+        /* a ... z, aa, bb ... as Word counts */
+        int reps = (num - 1) / 26 + 1;
+        for (n = 0; n < reps && n < 20; n++) digits[n] = (char)((kind == LS_LALPHA ? 'a' : 'A') + (num - 1) % 26);
+        digits[n] = 0;
+    }
+    else if ((kind == LS_LROMAN || kind == LS_UROMAN) && num < 4000)
+    {
+        static const struct { int v; const char *l, *u; } rom[] = {
+            { 1000, "m", "M" }, { 900, "cm", "CM" }, { 500, "d", "D" }, { 400, "cd", "CD" }, { 100, "c", "C" }, { 90, "xc", "XC" },
+            { 50, "l", "L" }, { 40, "xl", "XL" }, { 10, "x", "X" }, { 9, "ix", "IX" }, { 5, "v", "V" }, { 4, "iv", "IV" }, { 1, "i", "I" } };
+        for (int i = 0; i < (int)ARRAYSIZE(rom); i++)
+            for (; num >= rom[i].v; num -= rom[i].v) strcat(digits, kind == LS_LROMAN ? rom[i].l : rom[i].u);
+    }
+    else snprintf(digits, sizeof(digits), "%d", num);
+    snprintf(out, cch, "%s.", digits);
+}
+
 char *doc_to_rtf(const Doc *d, size_t *len)
 {
+    int num = 0;
     WCHAR (*fonts)[64] = calloc(256, sizeof(*fonts));
     COLORREF cols[256];
     int nf = 0, nc = 1;
@@ -754,13 +782,22 @@ char *doc_to_rtf(const Doc *d, size_t *len)
         for (int t = 0; t < p->ntabs; t++) buf_printf(&body, "\\tx%d", p->tabs[t]);
         if (p->list > 0 && p->list <= LS_UROMAN)
         {
+#ifndef SG_MUTANT_LIST_NO_PNTEXT
+            /* RichEdit makes a paragraph a list's only where its label is given (\pntext), as Windows' does and
+             * Wine's since 12: without it a list opened from .docx, .odt or .doc was gone, also from the saved file */
+            char label[40];
+            num = i && d->p[i - 1].list == p->list ? num + 1 : 1;
+            list_label(p->list, num, label, sizeof(label));
+            if (p->list == LS_BULLET) buf_printf(&body, "{\\pntext\\f%d\\'b7\\tab}", sym);
+            else buf_printf(&body, "{\\pntext\\f0 %s\\tab}", label);
+#endif
             if (p->list == LS_BULLET)
                 buf_printf(&body, "{\\*\\pn%s\\pnf%d\\pnindent360{\\pntxtb\\'b7}}", pnkind[p->list], sym);
             else
                 buf_printf(&body, "{\\*\\pn%s\\pnindent360\\pnstart1{\\pntxta.}}", pnkind[p->list]);
             if (!p->first && !p->left) buf_str(&body, "\\fi-360\\li720");
         }
-        buf_str(&body, " ");
+        /* no space here: after a list's "}" it is text (each list item got a space in front, at every opening) */
         for (int j = 0; j < p->nruns; j++)
         {
             const Run *r = &p->runs[j];
@@ -817,7 +854,8 @@ char *doc_to_rtf(const Doc *d, size_t *len)
             }
             else buf_str(&body, "\\par\n");
         }
-        else if (i < d->n - 1) buf_str(&body, "\\par\n");
+        else buf_str(&body, "\\par\n");   /* the last one too: RichEdit takes the last line break away again, and
+                                             * without it the last paragraph stayed in the list before it */
     }
     buf_str(&out, "{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1{\\fonttbl");
     for (int i = 0; i < nf; i++)

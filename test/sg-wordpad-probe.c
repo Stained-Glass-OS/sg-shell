@@ -53,6 +53,27 @@ static int emf2bmp(const WCHAR *in, const WCHAR *out)
 int wmain(int argc, WCHAR **argv)
 {
     if (argc >= 4 && !wcscmp(argv[1], L"emf2bmp")) return emf2bmp(argv[2], argv[3]);
+    if (argc >= 3 && !wcscmp(argv[1], L"setdib"))      /* a .bmp file's picture to the clipboard, kept for 90 s */
+    {
+        static BYTE data[4000000];
+        FILE *f = _wfopen(argv[2], L"rb");
+        size_t n = f ? fread(data, 1, sizeof(data), f) : 0;
+        HWND w = CreateWindowW(L"STATIC", NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+        HGLOBAL g;
+        MSG m;
+        DWORD end = GetTickCount() + 90000;
+        int i;
+        if (n <= 14) return 1;
+        for (i = 0; i < 50 && !OpenClipboard(w); i++) Sleep(100);
+        g = GlobalAlloc(GMEM_MOVEABLE, n - 14);
+        memcpy(GlobalLock(g), data + 14, n - 14);
+        GlobalUnlock(g);
+        EmptyClipboard();
+        SetClipboardData(CF_DIB, g);
+        CloseClipboard();
+        while (GetTickCount() < end) { while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&m); Sleep(20); }
+        return 0;
+    }
     if (argc >= 3 && !wcscmp(argv[1], L"activate"))
     {
         HWND w = FindWindowW(NULL, argv[2]);
