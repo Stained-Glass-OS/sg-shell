@@ -1,3 +1,16 @@
+sg-shell (0.1.0-387) unstable; urgency=high
+
+  * On Wine 12 programs of the shell find the Linux session's folders again (ledger
+    i1856): Wine 12 gives Windows programs the XDG_ variables as WINE_HOST_XDG_...,
+    and these asked for the old name. Credential Manager and the sign-in question
+    for locked saved passwords found no keyring, Remote Desktop could not hand a
+    typed password on, voice typing did not say that it is idle, and the sticky
+    keys icon showed no key. src/sg-hostenv.h asks for both names. Gate:
+    credmgr-check on Wine 12, mutant SG_MUTANT_HOST_ENV_PLAIN; access-check reads
+    what the sticky keys icon says.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Sat, 26 Dec 2026 10:08:01 -0800
+
 sg-shell (0.1.0-386) unstable; urgency=medium
 
   * SG Store opens faster with many programs installed (ledger i1796): it read

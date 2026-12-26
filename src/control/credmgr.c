@@ -27,6 +27,7 @@
  */
 #include "control.h"
 #include <wincred.h>
+#include "../sg-hostenv.h"
 
 #ifndef CRED_ENUMERATE_ALL_CREDENTIALS
 #define CRED_ENUMERATE_ALL_CREDENTIALS 0x1
@@ -49,7 +50,7 @@ static HANDLE runtime_file(const WCHAR *what)
     static LONG seq;
     DWORD n;
 
-    if (!GetEnvironmentVariableW(L"XDG_RUNTIME_DIR", dir, ARRAYSIZE(dir)) || dir[0] != '/') return INVALID_HANDLE_VALUE;
+    if (!sg_host_env(L"XDG_RUNTIME_DIR", dir, ARRAYSIZE(dir)) || dir[0] != '/') return INVALID_HANDLE_VALUE;
     _snwprintf(path, ARRAYSIZE(path), L"\\\\?\\unix%ls/sg-keyring-%ls-%lu-%lu-%ld", dir, what, GetCurrentProcessId(),
                GetTickCount(), InterlockedIncrement(&seq));
     path[ARRAYSIZE(path) - 1] = 0;

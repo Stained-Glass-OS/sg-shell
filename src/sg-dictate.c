@@ -47,6 +47,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wctype.h>
+#include "sg-hostenv.h"
 
 #define BAR_W 360
 #define BAR_W_WIDE 600  /* while it shows what is being said */
@@ -1546,7 +1547,7 @@ static void mark_idle(BOOL idle)
 {
 #ifndef SG_MUTANT_NO_IDLE_MARK
     WCHAR dir[MAX_PATH], path[MAX_PATH + 32];
-    DWORD n = GetEnvironmentVariableW(L"XDG_RUNTIME_DIR", dir, MAX_PATH);
+    DWORD n = sg_host_env(L"XDG_RUNTIME_DIR", dir, MAX_PATH);
     HANDLE f;
     WCHAR *c;
 

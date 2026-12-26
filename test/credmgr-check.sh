@@ -19,7 +19,8 @@
 # Needs sg-session's source beside this repo (SG_SESSION_SRC) for sg-keyring
 # and its PAM file, gnome-keyring, secret-tool, Xvfb, xdotool.
 # Mutants: SG_MUTANT_KEYRING_NOTICE (no question at sign-in),
-# SG_MUTANT_KEYRING_NOTICE_ORDER (the passwords swapped) -- test/credmgr-check.sh --mutant NAME.
+# SG_MUTANT_KEYRING_NOTICE_ORDER (the passwords swapped), SG_MUTANT_HOST_ENV_PLAIN (the runtime
+# folder asked for under its Wine 10 name only, src/sg-hostenv.h; Wine 12 and later) -- test/credmgr-check.sh --mutant NAME.
 set -u
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 WINE_DIR="${SG_WINE_DIR:-/opt/wine-sg}"

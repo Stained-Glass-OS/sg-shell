@@ -38,6 +38,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include "sg-hostenv.h"
 
 #define MAX_FIELD 256
 
@@ -391,7 +392,7 @@ static BOOL write_password(const WCHAR *password, WCHAR *unix_path, size_t cap)
     HANDLE f;
     int len;
 
-    if (!GetEnvironmentVariableW(L"XDG_RUNTIME_DIR", dir, ARRAYSIZE(dir)) || dir[0] != '/') return FALSE;
+    if (!sg_host_env(L"XDG_RUNTIME_DIR", dir, ARRAYSIZE(dir)) || dir[0] != '/') return FALSE;
     swprintf(unix_path, cap, L"%ls/sg-rdp-%lu-%lu", dir, GetCurrentProcessId(), GetTickCount());
     swprintf(path, ARRAYSIZE(path), L"\\\\?\\unix%ls", unix_path);
     for (n = 8; path[n]; n++) if (path[n] == '/') path[n] = '\\';
@@ -427,7 +428,7 @@ static BOOL session_file(WCHAR *unix_path, size_t cap, WCHAR *win_path, size_t w
     WCHAR dir[MAX_PATH];
     size_t n;
 
-    if (!GetEnvironmentVariableW(L"XDG_RUNTIME_DIR", dir, ARRAYSIZE(dir)) || dir[0] != '/') return FALSE;
+    if (!sg_host_env(L"XDG_RUNTIME_DIR", dir, ARRAYSIZE(dir)) || dir[0] != '/') return FALSE;
     swprintf(unix_path, cap, L"%ls/sg-rdp-session-%lu-%lu", dir, GetCurrentProcessId(), GetTickCount());
     swprintf(win_path, wcap, L"\\\\?\\unix%ls", unix_path);
     for (n = 8; win_path[n]; n++) if (win_path[n] == '/') win_path[n] = '\\';
@@ -755,7 +756,7 @@ static BOOL certificate_known(const struct conn *c)
 
     /* XDG_CONFIG_HOME if set, else the home directory Wine names in
      * WINEHOMEDIR (an NT path, \??\...) plus .config; unknown: ask */
-    if (GetEnvironmentVariableW(L"XDG_CONFIG_HOME", base, ARRAYSIZE(base)) && base[0] == '/')
+    if (sg_host_env(L"XDG_CONFIG_HOME", base, ARRAYSIZE(base)) && base[0] == '/')
     {
         swprintf(path, ARRAYSIZE(path), L"\\\\?\\unix%ls", base);
         for (p = path + 8; *p; p++) if (*p == '/') *p = '\\';

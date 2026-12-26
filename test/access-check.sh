@@ -107,6 +107,14 @@ n=$(told 511)
 P set sticky on
 if wait_told 511 $((n + 1)); then pass "a program's SPI_SETSTICKYKEYS reaches the compositor (explorer)"
 else fail "not followed: $(cat "$T/settingsctl.log")"; fi
+
+# the icon in the notification area shows the compositor's state, from its file in the Linux
+# session's runtime folder (Wine 12 gives that folder's variable another name: src/sg-hostenv.h)
+wine 'C:\sg-settings64.exe' --sticky-indicator >/dev/null 2>&1 &
+printf 'latched=1 locked=4 on=1\n' > "$XDG_RUNTIME_DIR/sg-sticky-state"
+i=0; while ! P indicator | grep -q ': .*:' && [ $i -lt 20 ]; do w 0.5; i=$((i + 1)); done
+ind=$(P indicator)
+case "$ind" in "Indicator: Sticky Keys: "*pressed*,*locked*) pass "the icon says which keys are held ($ind)" ;; *) fail "the icon's text: '$ind'" ;; esac
 P set sticky off
 
 [ $RC = 0 ] && echo "access-check: all passed" || echo "access-check: FAILED"

@@ -364,7 +364,7 @@ test-nointernet: build
 
 test-credmgr: build
 	@sh test/credmgr-check.sh; rc=$$?; [ $$rc -eq 77 ] && exit 0 || [ $$rc -eq 0 ] || exit $$rc; \
-	 for m in KEYRING_NOTICE KEYRING_NOTICE_ORDER; do \
+	 for m in KEYRING_NOTICE KEYRING_NOTICE_ORDER $$("$${SG_WINE_DIR:-/opt/wine-sg}/bin/wine" --version 2>/dev/null | grep -q "^wine-1[2-9]" && echo HOST_ENV_PLAIN); do \
 	   sh test/credmgr-check.sh --mutant $$m >/dev/null 2>&1; rc=$$?; \
 	   [ $$rc -eq 1 ] || { echo "credmgr-check: the mutant $$m was not caught ($$rc)"; exit 1; }; \
 	   echo "mutant $$m killed"; done

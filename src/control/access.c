@@ -33,6 +33,7 @@
 #include "../sg-mode.h"
 #include <mmsystem.h>
 #include <math.h>
+#include "../sg-hostenv.h"
 
 /* the compositor: input.conf through sg-settingsctl input access (waited for, briefly) */
 void access_apply(void)
@@ -235,7 +236,7 @@ static BOOL sticky_read(unsigned *latched, unsigned *locked)
     *latched = *locked = 0;
     if (!GetEnvironmentVariableW(L"SG_STICKY_STATE", path, ARRAYSIZE(path)))
     {
-        if (!GetEnvironmentVariableW(L"XDG_RUNTIME_DIR", dir, ARRAYSIZE(dir)) || dir[0] != '/') return FALSE;
+        if (!sg_host_env(L"XDG_RUNTIME_DIR", dir, ARRAYSIZE(dir)) || dir[0] != '/') return FALSE;
         swprintf(path, ARRAYSIZE(path), L"\\\\?\\unix%ls/sg-sticky-state", dir);
     }
     h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
@@ -308,6 +309,11 @@ static void sticky_update(BOOL add)
     g_sticky_nid.hIcon = sticky_icon(g_sticky_latched, g_sticky_locked);
     g_sticky_nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
     sticky_tip(g_sticky_nid.szTip, ARRAYSIZE(g_sticky_nid.szTip), g_sticky_latched, g_sticky_locked);
+    {   /* what it shows, on its hidden window (test/access-check.sh reads it) */
+        WCHAR title[ARRAYSIZE(g_sticky_nid.szTip) + 16];
+        swprintf(title, ARRAYSIZE(title), L"Indicator: %ls", g_sticky_nid.szTip);
+        SetWindowTextW(g_sticky_nid.hWnd, title);
+    }
     Shell_NotifyIconW(add ? NIM_ADD : NIM_MODIFY, &g_sticky_nid);
     if (old) DestroyIcon(old);
 }

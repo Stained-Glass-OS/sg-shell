@@ -25,6 +25,14 @@ int main(int argc, char **argv)
         printf("STICKY %lu FILTER %lu TOGGLE %lu MOUSE %lu\n", sk.dwFlags, fk.dwFlags, tk.dwFlags, mk.dwFlags);
         return 0;
     }
+    if (argc > 1 && !strcmp(argv[1], "indicator"))   /* what the Sticky Keys icon in the notification area says */
+    {
+        char text[256] = "none";
+        HWND hwnd = FindWindowA("SgStickyIndicator", NULL);
+        if (hwnd) GetWindowTextA(hwnd, text, sizeof(text));
+        puts(text);
+        return 0;
+    }
     if (argc > 3 && !strcmp(argv[1], "set") && !strcmp(argv[2], "sticky"))
     {
         /* a program with a window, on the shell's desktop: the broadcast reaches its windows */

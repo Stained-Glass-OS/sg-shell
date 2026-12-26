@@ -129,7 +129,13 @@ static char *read_file(const WCHAR *path, DWORD max, DWORD *size)
 
 static BOOL env_a(const char *name, char *out, int len)
 {
-    DWORD n = GetEnvironmentVariableA(name, out, len);
+    DWORD n = 0;
+#ifndef SG_MUTANT_HOST_ENV_PLAIN
+    /* Wine 12 gives the session's XDG_ variables as WINE_HOST_XDG_... (sg-hostenv.h, i1856) */
+    char host[64] = "WINE_HOST_";
+    if (!strncmp(name, "XDG_", 4) && strlen(name) < 50) n = GetEnvironmentVariableA(strcat(host, name), out, len);
+#endif
+    if (!n) n = GetEnvironmentVariableA(name, out, len);
     return n > 0 && (int)n < len;
 }
 

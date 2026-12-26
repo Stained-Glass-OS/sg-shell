@@ -22,6 +22,7 @@
 #include "fontview.h"
 #include <shlobj.h>
 #include <shlwapi.h>
+#include "../sg-hostenv.h"
 
 static const WCHAR FONTS_KEY[] = L"Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts";
 #define MAX_FONT_FILE (64u << 20)
@@ -111,7 +112,7 @@ BOOL font_linux_user_dir(WCHAR *out, int cch)
 
     out[0] = 0;
     /* $XDG_DATA_HOME/fonts if the session sets it (a Unix path) */
-    if (GetEnvironmentVariableW(L"XDG_DATA_HOME", env, MAX_PATH) && env[0] == '/' && dosname) {
+    if (sg_host_env(L"XDG_DATA_HOME", env, MAX_PATH) && env[0] == '/' && dosname) {
         WCHAR *dos;
         WideCharToMultiByte(CP_UTF8, 0, env, -1, unix_path, sizeof(unix_path), NULL, NULL);
         if ((dos = dosname(unix_path))) {

@@ -14,6 +14,7 @@
 #include "wallpaper.h"
 #include <shlobj.h>
 #include <commdlg.h>
+#include "../sg-hostenv.h"
 
 static const WCHAR PERSONALIZE[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 static const WCHAR ADVANCED[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
@@ -656,7 +657,7 @@ const WCHAR *effects_write_conf(void)
     to_dos = NULL;
 #endif
     if (!to_dos) return NULL;   /* not under Wine: no compositor to tell */
-    if (GetEnvironmentVariableW(L"XDG_CONFIG_HOME", home, MAX_PATH) && home[0])
+    if (sg_host_env(L"XDG_CONFIG_HOME", home, MAX_PATH) && home[0])
     {
         _snwprintf(dir, MAX_PATH, L"%ls/stained-glass", home);
         dir[MAX_PATH - 1] = 0;
