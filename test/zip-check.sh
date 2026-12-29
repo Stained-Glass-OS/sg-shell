@@ -223,6 +223,9 @@ fi
 reg() { wine reg add "$@" /f >/dev/null 2>&1; }
 reg 'HKCU\Software\Wine\Explorer' /v Desktop /d shell
 reg 'HKCU\Software\Wine\Explorer\Desktops' /v shell /d 1024x768
+# windows are started here from the script, not by the person: the foreground lock (wine-sg 9930, on in a new account)
+# keeps one that starts just after keys were typed behind the desktop, and its keys went nowhere
+reg 'HKCU\Control Panel\Desktop' /v ForegroundLockTimeout /t REG_DWORD /d 0
 sed 's/Z:\\\\usr\\\\libexec\\\\stained-glass\\\\shell\\\\sg-zip64.exe/C:\\\\sg-zip64.exe/g' "$HERE/defaults/75-sg-zip.reg" > "$C/zip.reg"
 wine reg import 'C:\zip.reg' >/dev/null 2>&1
 wineserver -w

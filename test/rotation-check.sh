@@ -16,6 +16,7 @@
 # SG_WINE_DIR another Wine (bin/wine, bin/wineserver).
 set -u
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+LIBS=$(sh "$HERE/test/control-libs.sh")
 WINE_DIR="${SG_WINE_DIR:-/opt/wine-sg}"
 MINGW="${MINGW64:-x86_64-w64-mingw32-gcc}"
 RC=0; XP=""
@@ -36,9 +37,7 @@ trap cleanup EXIT INT TERM
 
 # shellcheck disable=SC2086
 "$MINGW" -O2 -municode -mwindows -Wno-missing-field-initializers -DSG_MUTANT_ROTATION_ORIENT_WHILE_TURNING \
-    -o "$T/mut-settings.exe" "$HERE"/src/control/*.c "$HERE/build/sg-settings-res64.o" \
-    -lcomctl32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lmsimg32 -liphlpapi -lws2_32 \
-    -lole32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool 2>"$T/mut-build.log" \
+    -o "$T/mut-settings.exe" "$HERE"/src/control/*.c "$HERE/build/sg-settings-res64.o" $LIBS 2>"$T/mut-build.log" \
     || { fail "the mutant does not build: $(tail -1 "$T/mut-build.log")"; exit 1; }
 
 Xvfb -displayfd 3 -screen 0 1024x768x24 -nolisten tcp 3>"$T/display" >/dev/null 2>&1 & XP=$!

@@ -36,7 +36,7 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM
 
 CF="-O2 -municode -mwindows -Wall -Wno-missing-field-initializers"
-LIBS="-lcomctl32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lmsimg32 -liphlpapi -lws2_32 -lole32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool -loleaut32 -loleacc -lsapi -lwinmm"
+LIBS=$(sh "$HERE/test/control-libs.sh")
 # shellcheck disable=SC2086
 python3 "$HERE/src/control/gen-icon.py" "$T/sg-control.ico" && \
 x86_64-w64-mingw32-windres -I "$HERE/src/control" -I "$T" "$HERE/src/control/control.rc" -O coff -o "$T/res.o" && \

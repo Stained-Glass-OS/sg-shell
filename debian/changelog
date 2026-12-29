@@ -1,3 +1,18 @@
+sg-shell (0.1.0-389) unstable; urgency=medium
+
+  * Alarms & Clock: the World Clock does not hold the window up (ledger i1871): each
+    city's time was looked up by listing all 142 time zones, about half a second a
+    city at every drawing. A zone is looked up once. clock-check, whose alarm rows
+    failed for it on every Wine, passes. Mutant SG_MUTANT_ZONES_EVERY_TIME.
+  * Gates that build a mutant of Settings take the libraries from the Makefile
+    (test/control-libs.sh; ledger i1872): their own copies of the list were old, the
+    mutants did not link, and displaykeep-check and rotation-check tested nothing.
+    kiosk-check counted a mutant that was not built as caught.
+  * zip-check: the foreground lock is off (ledger i1873), as the gate starts its
+    windows itself just after typing.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Mon, 28 Dec 2026 22:52:21 -0800
+
 sg-shell (0.1.0-388) unstable; urgency=high
 
   * WordPad keeps bulleted and numbered lists again (ledger i1866): since Wine 12

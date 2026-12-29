@@ -27,6 +27,7 @@
 # SG_WINE_DIR another Wine (bin/wine, bin/wineserver).
 set -u
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+LIBS=$(sh "$HERE/test/control-libs.sh")
 WINE_DIR="${SG_WINE_DIR:-/opt/wine-sg}"
 MINGW="${MINGW64:-x86_64-w64-mingw32-gcc}"
 RC=0; XP=""; LOOP=""
@@ -215,8 +216,7 @@ asks() {   # EXE -> "asks" if the question's window comes up
 [ "$(asks "$HERE/build/sg-control64.exe")" = quiet ] && pass "the account that signs in by itself is not asked about its locked saved passwords" || fail "asked at an automatic sign-in"
 # shellcheck disable=SC2086
 "$MINGW" $CFLAGS -DSG_MUTANT_AUTOLOGON_KEYRING -Wno-missing-field-initializers -o "$T/mut-keyring.exe" "$HERE"/src/control/*.c \
-    "$HERE/build/sg-control-res64.o" -lcomctl32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lmsimg32 -liphlpapi -lws2_32 \
-    -lole32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool 2>"$T/mut-build.log"
+    "$HERE/build/sg-control-res64.o" $LIBS 2>"$T/mut-build.log"
 [ "$(asks "$T/mut-keyring.exe")" = asks ] && pass "MUTANT AUTOLOGON_KEYRING (asked anyway) is caught" || fail "AUTOLOGON_KEYRING not detected ($(tail -1 "$T/mut-build.log"))"
 printf 'user=somebody-else\n' > "$T/autologon.conf.other"
 [ "$(SG_AUTOLOGON_CONF="$T/autologon.conf.other" asks "$HERE/build/sg-control64.exe")" = asks ] \
@@ -261,11 +261,11 @@ waitfor "[ ! -e '$USTARTUP/Kiosk Probe.lnk' ]" >/dev/null
 # MUTANT STARTUP_ADD_NOOP
 # shellcheck disable=SC2086
 "$MINGW" $CFLAGS -DSG_MUTANT_STARTUP_ADD_NOOP -o "$T/mut-startup.exe" "$HERE"/src/control/*.c \
-    "$HERE/build/sg-settings-res64.o" -lcomctl32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lmsimg32 -liphlpapi -lws2_32 \
-    -lole32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool 2>>"$T/mut-build.log"
+    "$HERE/build/sg-settings-res64.o" $LIBS 2>>"$T/mut-build.log" \
+    || fail "the mutant STARTUP_ADD_NOOP does not build ($(tail -1 "$T/mut-build.log"))"
 EXE="$T/mut-startup.exe"
 startup_add
-[ ! -e "$USTARTUP/Kiosk Probe.lnk" ] && pass "MUTANT STARTUP_ADD_NOOP (nothing added) is caught" || fail "STARTUP_ADD_NOOP not detected"
+[ -f "$EXE" ] && [ ! -e "$USTARTUP/Kiosk Probe.lnk" ] && pass "MUTANT STARTUP_ADD_NOOP (nothing added) is caught" || fail "STARTUP_ADD_NOOP not detected"
 [ -n "$SP" ] && kill "$SP" 2>/dev/null
 
 [ "$RC" = 0 ] && echo "RESULT: PASS" || { echo "RESULT: FAIL"; tail -5 "$T/admind.log" 2>/dev/null; }

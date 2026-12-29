@@ -9,6 +9,7 @@
 # window: it appears, paints, and the keyboard navigates it.
 set -u
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+LIBS=$(sh "$HERE/test/control-libs.sh")
 WINE_DIR="${SG_WINE_DIR:-/opt/wine-sg}"
 CTL="$HERE/build/sg-control64.exe"
 ADMIND="$HERE/admin/sg-admind"
@@ -201,9 +202,7 @@ done
 [ $ok = 1 ] && pass "control.exe: .cpl names, keywords and canonical names open the right applet"
 if command -v "${MINGW64:-x86_64-w64-mingw32-gcc}" >/dev/null && [ -f "$HERE/build/sg-control-res64.o" ]; then
     "${MINGW64:-x86_64-w64-mingw32-gcc}" -O2 -municode -mwindows -Wno-missing-field-initializers -DSG_MUTANT_CONTROL_NO_SETTINGS_REDIRECT \
-        -o "$T/mut-control.exe" "$HERE"/src/control/*.c "$HERE/build/sg-control-res64.o" \
-        -lcomctl32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lmsimg32 -liphlpapi -lws2_32 \
-        -lole32 -loleaut32 -luuid -loleacc -lwindowscodecs -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool -lsapi -lwinmm 2>/dev/null
+        -o "$T/mut-control.exe" "$HERE"/src/control/*.c "$HERE/build/sg-control-res64.o" $LIBS 2>/dev/null
     m=$(wine "$T/mut-control.exe" --resolve Microsoft.Display 2>/dev/null </dev/null | tr -d '\r')
     [ -n "$m" ] && [ "$m" != "settings=ms-settings:display" ] \
         && pass "MUTANT CONTROL_NO_SETTINGS_REDIRECT (Display stays Control Panel's) is caught ($m)" \

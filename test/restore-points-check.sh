@@ -66,8 +66,7 @@ case "$MUTANT" in
             set -- $pair
             x86_64-w64-mingw32-gcc -O2 -municode -mwindows -Wall -Wno-missing-field-initializers -DSG_MUTANT_$MUTANT \
                 -o "$B/$1" "$HERE"/src/control/*.c "$B/$2" \
-                -lcomctl32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lmsimg32 -liphlpapi -lws2_32 -lole32 -luuid -lwindowscodecs \
-                -lcomdlg32 -lshlwapi -lwininet -lversion -lwinspool || exit 1
+                $(sh "$HERE/test/control-libs.sh") || exit 1
         done
         CTL="$B/sg-control64.exe" SET="$B/sg-settings64.exe" ;;
     *) echo "unknown mutant $MUTANT"; exit 2 ;;

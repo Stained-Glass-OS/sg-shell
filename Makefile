@@ -90,6 +90,11 @@ STORE_LIBS = -lruntimeobject -lsetupapi -lwininet -lbcrypt -lshlwapi -lshell32 -
 # sg-roots: the code signing and time stamping roots, each marked with its uses (crypt32)
 CONSOLE_TOOLS = sg-gpresult sg-roots
 
+.PHONY: control-libs
+# for the gates that build a mutant of Settings (test/control-libs.sh)
+control-libs:
+	@echo $(CONTROL_LIBS)
+
 .PHONY: all build test clean test-appmode lint
 all: build
 

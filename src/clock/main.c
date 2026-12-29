@@ -659,30 +659,45 @@ static void circle_button(HDC dc, RECT r, BOOL accent, BOOL hot, const WCHAR *g)
     glyph(dc, g, r, accent ? RGB(0xFF, 0xFF, 0xFF) : C_TEXT);
 }
 
+/* a time zone by its key. Listing them all takes half a second (each one's names come out of a resource file), and
+ * every city's time was looked up so at every drawing: with a few cities the window hardly answered. Looked up once. */
+static BOOL find_zone(const WCHAR *key, DYNAMIC_TIME_ZONE_INFORMATION *out)
+{
+    static DYNAMIC_TIME_ZONE_INFORMATION known[32];
+    static int count;
+    int k;
+    DWORD i;
+#ifndef SG_MUTANT_ZONES_EVERY_TIME
+    for (k = 0; k < count; k++) if (!lstrcmpiW(known[k].TimeZoneKeyName, key)) { *out = known[k]; return TRUE; }
+#endif
+    for (i = 0; !EnumDynamicTimeZoneInformation(i, out); i++) {
+        if (lstrcmpiW(out->TimeZoneKeyName, key)) continue;
+        if (count < (int)ARRAYSIZE(known)) known[count++] = *out;
+        return TRUE;
+    }
+    return FALSE;
+}
+
 /* the world clock: a zone's time now */
 static BOOL zone_time(const WCHAR *key, SYSTEMTIME *out, LONG *bias_min)
 {
     DYNAMIC_TIME_ZONE_INFORMATION dtz;
     SYSTEMTIME utc;
-    DWORD i;
+    TIME_ZONE_INFORMATION tzi;
     GetSystemTime(&utc);
-    for (i = 0; !EnumDynamicTimeZoneInformation(i, &dtz); i++) {
-        TIME_ZONE_INFORMATION tzi;
-        if (lstrcmpiW(dtz.TimeZoneKeyName, key)) continue;
-        /* this year's rules (Wine has no SystemTimeToTzSpecificLocalTimeEx) */
-        if (!GetTimeZoneInformationForYear(utc.wYear, &dtz, &tzi) || !SystemTimeToTzSpecificLocalTime(&tzi, &utc, out))
-            return FALSE;
-        if (bias_min) {
-            FILETIME a, b;
-            ULARGE_INTEGER ua, ub;
-            SystemTimeToFileTime(out, &a); SystemTimeToFileTime(&utc, &b);
-            ua.LowPart = a.dwLowDateTime; ua.HighPart = a.dwHighDateTime;
-            ub.LowPart = b.dwLowDateTime; ub.HighPart = b.dwHighDateTime;
-            *bias_min = (LONG)(((LONGLONG)ua.QuadPart - (LONGLONG)ub.QuadPart) / 600000000LL);
-        }
-        return TRUE;
+    if (!find_zone(key, &dtz)) return FALSE;
+    /* this year's rules (Wine has no SystemTimeToTzSpecificLocalTimeEx) */
+    if (!GetTimeZoneInformationForYear(utc.wYear, &dtz, &tzi) || !SystemTimeToTzSpecificLocalTime(&tzi, &utc, out))
+        return FALSE;
+    if (bias_min) {
+        FILETIME a, b;
+        ULARGE_INTEGER ua, ub;
+        SystemTimeToFileTime(out, &a); SystemTimeToFileTime(&utc, &b);
+        ua.LowPart = a.dwLowDateTime; ua.HighPart = a.dwHighDateTime;
+        ub.LowPart = b.dwLowDateTime; ub.HighPart = b.dwHighDateTime;
+        *bias_min = (LONG)(((LONGLONG)ua.QuadPart - (LONGLONG)ub.QuadPart) / 600000000LL);
     }
-    return FALSE;
+    return TRUE;
 }
 
 static void relation(const SYSTEMTIME *there, LONG bias_there, WCHAR *out, int cch)
