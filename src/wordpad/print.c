@@ -347,6 +347,7 @@ void page_setup(void)
     }
     if (g_pagew < 1440) g_pagew = 12240;
     if (g_pageh < 1440) g_pageh = 15840;
+    page_settled();
     write_dump();
 }
 

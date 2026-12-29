@@ -243,7 +243,8 @@ static void apply_pap(const BYTE *g, size_t n, Para *pp, int *intbl, int *ttp, B
         case 0x6412:
         {
             short dya = (short)rd16(op), mult = (short)rd16(op + 2);
-            pp->line = mult ? (dya > 0 ? dya : 240) : -abs(dya);
+            pp->line = mult ? (dya > 0 ? dya : 240) : dya ? -abs(dya) : 240;
+            pp->atleast = !mult && dya > 0;
             break;
         }
         case 0x460B: pp->list = rd16(op) ? LS_BULLET : LS_NONE; break;
@@ -491,6 +492,7 @@ BOOL doc97_read(const WCHAR *path, Doc *d, WCHAR *err, int cch)
     cslw = rd16(lw);
     if (cslw < 11 || lw + 2 + cslw * 4 + 2 - wd > (ptrdiff_t)nwd) goto bad;
     ccpText = rd32(lw + 2 + 3 * 4);
+    for (int i = 4; i < 11; i++) if (i != 6 && rd32(lw + 2 + i * 4)) d->lost = 1;       /* foot notes, headers, comments, end notes, text boxes */
     fcl = lw + 2 + cslw * 4;
     cbRgFcLcb = rd16(fcl);
     fcl += 2;
@@ -545,7 +547,7 @@ BOOL doc97_read(const WCHAR *path, Doc *d, WCHAR *err, int cch)
                 }
                 else ch = rd16(wd + at);
                 if (!cur) cur = doc_add_para(d);
-                if (ch == 0x13) { if (fdepth < 32) fstack[fdepth++] = 1; field++; continue; }
+                if (ch == 0x13) { d->lost = 1; if (fdepth < 32) fstack[fdepth++] = 1; field++; continue; }
                 if (ch == 0x14) { if (fdepth) fstack[fdepth - 1] = 0; continue; }
                 if (ch == 0x15) { if (fdepth) fdepth--; if (field) field--; continue; }
                 if (fdepth && fstack[fdepth - 1]) continue;     /* a field's code */
@@ -557,6 +559,7 @@ BOOL doc97_read(const WCHAR *path, Doc *d, WCHAR *err, int cch)
                     int nruns = cur->nruns, cap = cur->cap;
                     if (pr) *cur = pr->pp; else { memset(cur, 0, sizeof(*cur)); cur->line = 240; }
                     cur->runs = runs; cur->nruns = nruns; cur->cap = cap;
+                    if (cur->list) d->lost = 1;         /* its list's numbers are not read */
                     if (pr && pr->intbl)
                     {
                         if (pr->ttp)
@@ -598,9 +601,9 @@ BOOL doc97_read(const WCHAR *path, Doc *d, WCHAR *err, int cch)
                     continue;
                 }
                 if (ch == 0x0B) ch = '\v';
-                else if (ch == 0x0C) { cur = NULL; continue; }          /* page/section break */
+                else if (ch == 0x0C) { d->lost = 1; cur = NULL; continue; }          /* page/section break */
                 else if (ch == 0x1E) ch = 0x2011;
-                else if (ch == 0x1F || ch == 0x01 || ch == 0x08 || ch == 0x02 || ch == 0x05 || ch < 0x09) continue;
+                else if (ch == 0x1F || ch == 0x01 || ch == 0x08 || ch == 0x02 || ch == 0x05 || ch < 0x09) { if (ch != 0x1F) d->lost = 1; continue; }
                 cr = chp_at(&w, at);
                 para_add_text(cur, cr ? &cr->cp : &base, &ch, 1);
             }

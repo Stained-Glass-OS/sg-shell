@@ -135,11 +135,16 @@ typedef struct {
 
 enum { AL_LEFT, AL_CENTER, AL_RIGHT, AL_JUSTIFY };
 enum { LS_NONE, LS_BULLET, LS_DECIMAL, LS_LALPHA, LS_UALPHA, LS_LROMAN, LS_UROMAN };
+enum { LT_PERIOD, LT_PAREN, LT_PARENS, LT_PLAIN };          /* 1. 1) (1) 1 */
 typedef struct {
     int align, left, right, first;      /* twips; first is relative to left */
     int before, after;                  /* twips */
-    int line;                           /* 240ths of a line: 240 single, 276 1.15 */
+    int line;                           /* 240ths of a line: 240 single, 276 1.15; negative: twips */
+    int atleast;                        /* the twips are the least, not exact */
     int list;                           /* LS_x */
+    int label;                          /* LT_x: how its number is written */
+    int num, has_num;                   /* its number; without has_num it is counted from the paragraph before */
+    int numid, ilvl;                    /* .docx: its list and level there, while it is read */
     int ntabs, tabs[32];
     int row;                            /* 0: not in a table, else 1 + index into Doc.rows */
     int cell;                           /* the cell it is in */
@@ -153,9 +158,23 @@ typedef struct {
     int cellx[MAX_CELLS];               /* each cell's right edge, twips from the left margin */
 } Row;
 
-typedef struct { Para *p; int n, cap; Row *rows; int nrows; } Doc;
+typedef struct {
+    Para *p; int n, cap; Row *rows; int nrows;
+    int lost;                           /* the file has something that is not in here (or RichEdit cannot hold) */
+    int pagew, pageh; RECT margins;     /* the file's page, twips; pagew 0: it says none */
+} Doc;
 int doc_add_row(Doc *d, const Row *r);  /* its number (1-based) */
 
+/* the lists of a document as files name them: every paragraph's list and level there, from its indent and number */
+#define LIST_LEVELS 9
+typedef struct { struct { int kind, label, start, left, first; } lv[LIST_LEVELS]; } ListDef;
+typedef struct { ListDef *defs; int ndefs; int *list, *level; } Lists;      /* list, level: per paragraph; list -1: none */
+void doc_lists(const Doc *d, Lists *l);
+void lists_free(Lists *l);
+void doc_number(Doc *d);                /* gives every list paragraph its number */
+
+void rtf_look(const char *rtf, size_t len, Doc *d);     /* d->lost and the page, from an RTF file */
+void page_settled(void);                /* the person chose this page: new documents have it too */
 void doc_init(Doc *d);
 void doc_free(Doc *d);
 Para *doc_add_para(Doc *d);

@@ -71,12 +71,16 @@ typedef struct {
     const char *name, *family, *parent;
 } OStyle;
 
+/* a list while it is read: its style, how deep, and the last number of every level */
+typedef struct { const char *style; int level, cnt[LIST_LEVELS + 1], on[LIST_LEVELS + 1]; } OList;
+
 typedef struct {
     zarchive *z;
     Doc *d;
     OStyle *st; int nst;
     XNode *content, *styles;
     int in_table;
+    OList *lists; int nlists;   /* the outermost lists so far, by style: one can go on */
 } OReader;
 
 static void collect(OReader *r, const XNode *x)
@@ -172,8 +176,10 @@ static void para_props(const XNode *pp, Para *p)
     if ((v = xml_attr(pp, "line-height")))
     {
         if (strchr(v, '%')) p->line = atoi(v) * 240 / 100;
-        else if (strcmp(v, "normal")) p->line = -length_twips(v);
+        else if (strcmp(v, "normal")) { p->line = -length_twips(v); p->atleast = 0; }
+        if (!p->line) p->line = 240;
     }
+    if ((v = xml_attr(pp, "line-height-at-least")) && length_twips(v) > 0) { p->line = -length_twips(v); p->atleast = 1; }
     {
         const XNode *tabs = xml_child(pp, "tab-stops");
         if (tabs)
@@ -202,29 +208,115 @@ static void style_para(OReader *r, const char *name, Para *p, int depth)
     para_props(xml_child(s->node, "paragraph-properties"), p);
 }
 
-static int list_kind(OReader *r, const char *name)
+static const XNode *list_level(OReader *r, const char *name, int level)
 {
     const OStyle *s = find(r, name, "list");
-    if (!s) return LS_BULLET;
-    for (int i = 0; i < s->node->nkids; i++)
+    for (int i = 0; s && i < s->node->nkids; i++)
     {
         const XNode *k = s->node->kids[i];
-        const char *n = k->name ? xml_local(k->name) : NULL;
         const char *lv = xml_attr(k, "level");
-        if (!n || (lv && atoi(lv) != 1)) continue;
-        if (!strcmp(n, "list-level-style-bullet")) return LS_BULLET;
-        if (!strcmp(n, "list-level-style-number"))
-        {
-            const char *f = xml_attr(k, "num-format");
-            if (!f || !*f) return LS_NONE;
-            if (!strcmp(f, "a")) return LS_LALPHA;
-            if (!strcmp(f, "A")) return LS_UALPHA;
-            if (!strcmp(f, "i")) return LS_LROMAN;
-            if (!strcmp(f, "I")) return LS_UROMAN;
-            return LS_DECIMAL;
-        }
+        if (k->name && !strncmp(xml_local(k->name), "list-level-style-", 17) && (lv ? atoi(lv) : 1) == level) return k;
     }
-    return LS_BULLET;
+    return NULL;
+}
+
+/* a list item's first paragraph: kind, label, number, indent */
+static void item_label(OReader *r, OList *o, Para *p, const char *restart)
+{
+    const XNode *l = list_level(r, o->style, o->level), *props;
+    const char *n = l ? xml_local(l->name) : "", *v, *before, *after;
+    int left = 0, first = 0;
+
+    if (!strcmp(n, "list-level-style-number"))
+    {
+        v = xml_attr(l, "num-format");
+        before = xml_attr(l, "num-prefix"); after = xml_attr(l, "num-suffix");
+        p->list = !v || !*v ? LS_NONE : !strcmp(v, "a") ? LS_LALPHA : !strcmp(v, "A") ? LS_UALPHA : !strcmp(v, "i") ? LS_LROMAN :
+                  !strcmp(v, "I") ? LS_UROMAN : LS_DECIMAL;
+        if (p->list == LS_DECIMAL && strcmp(v, "1")) r->d->lost = 1;
+        if (!before) before = "";
+        if (!after) after = "";
+        p->label = *after == ')' ? (*before == '(' ? LT_PARENS : LT_PAREN) : *after ? LT_PERIOD : LT_PLAIN;
+        if ((*before && strcmp(before, "(")) || (*before && p->label != LT_PARENS) || (*after && strcmp(after, ".") && strcmp(after, ")")) ||
+            ((v = xml_attr(l, "display-levels")) && atoi(v) > 1)) r->d->lost = 1;
+        o->cnt[o->level] = restart ? atoi(restart) : o->on[o->level] ? o->cnt[o->level] + 1 : (v = xml_attr(l, "start-value")) ? atoi(v) : 1;
+        o->on[o->level] = 1;
+        p->num = min(max(o->cnt[o->level], 0), 32767);
+        p->has_num = p->list != LS_NONE;
+    }
+    else
+    {
+        p->list = LS_BULLET;
+        if (!strcmp(n, "list-level-style-image")) r->d->lost = 1;
+    }
+    if ((props = xml_child(l, "list-level-properties")))
+    {
+        const XNode *a = xml_child(props, "list-level-label-alignment");
+        if (a) { left = length_twips(xml_attr(a, "margin-left")); first = length_twips(xml_attr(a, "text-indent")); }
+        else { first = -length_twips(xml_attr(props, "min-label-width")); left = length_twips(xml_attr(props, "space-before")) - first; }
+    }
+    if (!left && !first) { left = 720 * o->level; first = -360; }
+    if (!p->left && !p->first) { p->left = left; p->first = first; }
+}
+
+/* what this program knows of, or what it does not matter to lose; anything else is said to be lost */
+static void check_props(OReader *r, const XNode *props)
+{
+    static const char *const known[] = { "font-weight", "font-style", "text-underline-style", "text-underline-width", "text-underline-color",
+        "text-underline-type", "text-underline-mode", "text-line-through-style", "text-line-through-type", "text-line-through-mode", "text-line-through-width",
+        "text-line-through-color", "text-position", "font-size", "font-name", "font-family", "font-family-generic", "font-pitch", "font-style-name",
+        "font-charset", "color", "use-window-font-color", "background-color", "opacity", "language", "country", "script", "rfc-language-tag",
+        "letter-kerning", "text-align", "justify-single-word", "text-align-last", "margin", "margin-left", "margin-right", "margin-top", "margin-bottom",
+        "text-indent", "auto-text-indent", "line-height", "line-height-at-least", "orphans", "widows", "keep-with-next", "keep-together",
+        "hyphenate", "hyphenation-remain-char-count", "hyphenation-push-char-count", "hyphenation-ladder-count", "hyphenation-zone", "hyphenation-keep",
+        "hyphenation-keep-type", "hyphenation-word-char-count", "hyphenation-no-caps", "hyphenation-no-last-word", "tab-stop-distance",
+        "text-autospace", "punctuation-wrap", "line-break", "snap-to-layout-grid", "vertical-align", "number-lines", "line-number",
+        "contextual-spacing", "register-true", "page-number", "rsid", "paragraph-rsid", "text-combine", "text-emphasize", "text-scale",
+        "font-relief", "text-rotation-angle", "text-rotation-scale", "padding", "shadow", "join-border", "font-variant", "text-transform",
+        "letter-spacing", "text-outline", "text-shadow", "text-overline-style", "border", "writing-mode", NULL };
+    /* of those, these say nothing only with one of these values */
+    static const char *const off[] = { "none", "normal", "auto", "0", "0in", "0cm", "0pt", "false", "100%", "lr-tb", "page", "0deg", "fixed",
+        "line-height", "true", "transparent", "solid", "single", "continuous", "font-color", NULL };
+    static const char *const strict[] = { "text-combine", "text-emphasize", "text-scale", "font-relief", "text-rotation-angle", "shadow",
+        "font-variant", "text-transform", "letter-spacing", "text-outline", "text-shadow", "text-overline-style", "border", "writing-mode",
+        "text-underline-style", "text-underline-type", "break-before", "break-after", NULL };
+    if (!props) return;
+    for (int i = 0; i < props->nattr; i++)
+    {
+        const char *n = xml_local(props->attr[2 * i]), *v = props->attr[2 * i + 1];
+        int k, o;
+        if (!strncmp(props->attr[2 * i], "loext:", 6)) continue;
+        for (k = 0; known[k] && strcmp(known[k], n); k++) ;
+        for (o = 0; off[o] && strcmp(off[o], v); o++) ;
+        if (!known[k]) { if (!off[o]) r->d->lost = 1; continue; }
+        for (k = 0; strict[k] && strcmp(strict[k], n); k++) ;
+        if (strict[k] && !off[o]) r->d->lost = 1;
+    }
+    for (int i = 0; i < props->nkids; i++)
+    {
+        const XNode *k = props->kids[i];
+        const char *n = k->name ? xml_local(k->name) : NULL;
+        if (!n) continue;
+        if (!strcmp(n, "tab-stops"))
+        {
+            for (int j = 0; j < k->nkids; j++)
+            {
+                const char *t = xml_attr(k->kids[j], "type"), *ls = xml_attr(k->kids[j], "leader-style");
+                if ((t && strcmp(t, "left")) || (ls && strcmp(ls, "none"))) r->d->lost = 1;
+            }
+        }
+        else if (strcmp(n, "background-image") || k->nattr) r->d->lost = 1;     /* a drop cap, columns, a picture behind */
+    }
+}
+
+static void check_style(OReader *r, const char *name, const char *family, int depth)
+{
+    const OStyle *s = find(r, name, family);
+    if (!s || depth > 10) return;
+    check_props(r, xml_child(s->node, "text-properties"));
+    check_props(r, xml_child(s->node, "paragraph-properties"));
+    if (xml_child(s->node, "map") || (xml_attr(s->node, "master-page-name") && *xml_attr(s->node, "master-page-name"))) r->d->lost = 1;
+    if (s->parent) check_style(r, s->parent, family, depth + 1);
 }
 
 static void add_utf8(Para *p, const CharProps *cp, const char *s)
@@ -256,6 +348,8 @@ static void inline_content(OReader *r, const XNode *x, Para *p, const CharProps 
         {
             CharProps c2 = *cp;
             style_text(r, xml_attr(k, "style-name"), "text", &c2, 0);
+            check_style(r, xml_attr(k, "style-name"), "text", 0);
+            if (!strcmp(n, "a")) r->d->lost = 1;
             inline_content(r, k, p, &c2, depth + 1);
         }
         else if (!strcmp(n, "s"))
@@ -268,7 +362,8 @@ static void inline_content(OReader *r, const XNode *x, Para *p, const CharProps 
         else if (!strcmp(n, "frame"))
         {
             const XNode *img = xml_child(k, "image");
-            const char *href = img ? xml_attr(img, "href") : NULL;
+            const char *href = img ? xml_attr(img, "href") : NULL, *an = xml_attr(k, "anchor-type");
+            if (!img || (an && strcmp(an, "as-char"))) r->d->lost = 1;      /* a text frame, an object; the text goes around it */
             size_t sz;
             char *data;
             if (href && (data = zget(r->z, href, &sz)))
@@ -283,12 +378,16 @@ static void inline_content(OReader *r, const XNode *x, Para *p, const CharProps 
                 run->cp = *cp;
             }
         }
-        else if (!strcmp(n, "soft-page-break") || !strcmp(n, "bookmark") || !strcmp(n, "note")) ;
-        else if (strcmp(n, "annotation")) inline_content(r, k, p, cp, depth + 1);
+        else if (!strcmp(n, "soft-page-break") || !strncmp(n, "bookmark", 8) || !strcmp(n, "sequence-decls")) ;
+        else
+        {
+            r->d->lost = 1;             /* a foot note, a comment, a field, a drawing */
+            if (strcmp(n, "note") && strcmp(n, "annotation") && strcmp(n, "annotation-end")) inline_content(r, k, p, cp, depth + 1);
+        }
     }
 }
 
-static void blocks(OReader *r, const XNode *x, int list, int depth);
+static void blocks(OReader *r, const XNode *x, OList *list, const XNode *item, int depth);
 
 /* a column's width from its style */
 static int column_width(OReader *r, const char *style)
@@ -329,7 +428,9 @@ static void read_rows(OReader *r, const XNode *g, const int *widths, int nw, int
             col += span;
             x += width;
             row.cellx[row.ncells++] = x;
-            blocks(r, tc, 0, depth + 1);
+            if (span > 1 || (xml_attr(tc, "number-rows-spanned") && atoi(xml_attr(tc, "number-rows-spanned")) > 1) || xml_child(tc, "table"))
+                r->d->lost = 1;
+            blocks(r, tc, NULL, NULL, depth + 1);
             if (r->d->n == start) doc_add_para(r->d);
             for (int k = start; k < r->d->n; k++) { r->d->p[k].cell = cell; r->d->p[k].cell_end = k == r->d->n - 1; r->d->p[k].row = -1; }
             cell++;
@@ -357,7 +458,8 @@ static void read_table(OReader *r, const XNode *t, int depth)
     read_rows(r, t, widths, nw, depth);
 }
 
-static void blocks(OReader *r, const XNode *x, int list, int depth)
+/* item: x is this list-item, whose first paragraph has the label */
+static void blocks(OReader *r, const XNode *x, OList *list, const XNode *item, int depth)
 {
     if (depth > 32) return;
     for (int i = 0; i < x->nkids; i++)
@@ -376,19 +478,82 @@ static void blocks(OReader *r, const XNode *x, int list, int depth)
             if (!strcmp(n, "h") && !sn) { cp.bold = 1; cp.hps = 32; }
             style_para(r, sn, p, 0);
             style_text(r, sn, "paragraph", &cp, 0);
-            if (list) { p->list = list; if (!p->left) { p->left = 720; p->first = -360; } }
+            check_style(r, sn, "paragraph", 0);
+            if (!strcmp(n, "h")) r->d->lost = 1;        /* only its look afterwards */
+            if (list && item) { item_label(r, list, p, xml_attr(item, "start-value")); item = NULL; }
+            else if (list)
+            {
+                /* a further paragraph of the item: under its text, without a label (each had one) */
+                Para q = *p;
+                OList o = *list;
+                int lost = r->d->lost;
+                item_label(r, &o, &q, NULL);
+                r->d->lost = lost;
+                if (!p->left && !p->first) p->left = q.left;
+            }
             inline_content(r, k, p, &cp, 0);
         }
         else if (!strcmp(n, "list"))
         {
-            const char *sn = xml_attr(k, "style-name");
-            blocks(r, k, sn ? list_kind(r, sn) : (list ? list : LS_BULLET), depth + 1);
+            const char *sn = xml_attr(k, "style-name"), *cont = xml_attr(k, "continue-numbering");
+            OList o, *b = NULL;
+            memset(&o, 0, sizeof(o));
+            if (list) o = *list;
+            else for (int j = 0; sn && j < r->nlists; j++) if (!strcmp(r->lists[j].style, sn)) b = &r->lists[j];
+            /* a list goes on from an earlier one of its style only when it says so */
+            if (b && ((cont && !strcmp(cont, "true")) || xml_attr(k, "continue-list"))) o = *b;
+            if (sn) o.style = sn;
+            if (!list) o.level = 0;
+            if (o.level < LIST_LEVELS) o.level++;
+            if (list) o.on[o.level] = 0;
+            blocks(r, k, &o, NULL, depth + 1);
+            o.level--;
+            if (list) for (int j = 1; j < o.level + 1; j++) { list->cnt[j] = o.cnt[j]; list->on[j] = o.on[j]; }
+            else if (sn)
+            {
+                if (!b)
+                {
+                    r->lists = realloc(r->lists, (r->nlists + 1) * sizeof(OList));
+                    b = &r->lists[r->nlists++];
+                }
+                *b = o;
+            }
         }
+        else if (!strcmp(n, "list-item")) blocks(r, k, list, list ? k : NULL, depth + 1);
         else if (!strcmp(n, "table") && !r->in_table) { r->in_table++; read_table(r, k, depth + 1); r->in_table--; }
-        else if (!strcmp(n, "list-item") || !strcmp(n, "list-header") || !strcmp(n, "section") || !strcmp(n, "table") ||
+        else if (!strcmp(n, "list-header") || !strcmp(n, "section") || !strcmp(n, "table") ||
                  !strcmp(n, "table-row") || !strcmp(n, "table-cell") || !strcmp(n, "table-header-rows") ||
                  !strcmp(n, "table-rows") || !strcmp(n, "text") || !strcmp(n, "body") || !strcmp(n, "document-content"))
-            blocks(r, k, list, depth + 1);
+        {
+            if (!strcmp(n, "section")) { const OStyle *s = find(r, xml_attr(k, "style-name"), "section"); if (s && xml_child(xml_child(s->node, "section-properties"), "columns")) r->d->lost = 1; }
+            blocks(r, k, list, NULL, depth + 1);
+        }
+        else if (!strcmp(n, "tracked-changes") || !strcmp(n, "table-of-content") || !strcmp(n, "frame") ||
+                 (!strncmp(k->name, "draw:", 5) && strcmp(n, "frame"))) r->d->lost = 1;
+        else if (strstr(n, "index")) { r->d->lost = 1; if (!strcmp(n, "index-body")) blocks(r, k, NULL, NULL, depth + 1); }
+    }
+}
+
+/* the page of the document's first master page (it was printed and saved with the program's own) */
+static void read_page(OReader *r)
+{
+    const XNode *root = xml_child(r->styles, "document-styles"), *ms = xml_child(root, "master-styles"), *mp = xml_child(ms, "master-page"), *au;
+    const char *name = mp ? xml_attr(mp, "page-layout-name") : NULL;
+    for (int i = 0; mp && i < mp->nkids; i++) if (mp->kids[i]->name) r->d->lost = 1;        /* a header, a footer */
+    au = xml_child(root, "automatic-styles");
+    for (int i = 0; au && name && i < au->nkids; i++)
+    {
+        const XNode *k = au->kids[i], *p;
+        int w, h;
+        if (!k->name || strcmp(xml_local(k->name), "page-layout") || !xml_attr(k, "name") || strcmp(xml_attr(k, "name"), name)) continue;
+        if (!(p = xml_child(k, "page-layout-properties"))) return;
+        w = length_twips(xml_attr(p, "page-width")); h = length_twips(xml_attr(p, "page-height"));
+        if (w < 1440 || h < 1440 || w > 44640 || h > 44640) return;
+        r->d->pagew = w; r->d->pageh = h;
+        SetRect(&r->d->margins, length_twips(xml_attr(p, "margin-left")), length_twips(xml_attr(p, "margin-top")),
+                length_twips(xml_attr(p, "margin-right")), length_twips(xml_attr(p, "margin-bottom")));
+        if (xml_child(p, "columns")) { const char *c = xml_attr(xml_child(p, "columns"), "column-count"); if (c && atoi(c) > 1) r->d->lost = 1; }
+        return;
     }
 }
 
@@ -408,9 +573,10 @@ BOOL odt_read(const WCHAR *path, Doc *d, WCHAR *err, int cch)
     r.styles = zxml(&z, "styles.xml");
     collect(&r, r.styles);
     collect(&r, r.content);
-    blocks(&r, r.content, 0, 0);
+    read_page(&r);
+    blocks(&r, r.content, NULL, NULL, 0);
     if (!d->n) doc_add_para(d);
-    free(r.st);
+    free(r.st); free(r.lists);
     xml_free(r.content); xml_free(r.styles);
     zip_close(&z);
     return TRUE;
@@ -430,7 +596,7 @@ static void len_in(Buf *b, const char *attr, int twips)
 static BOOL para_same(const Para *a, const Para *b)
 {
     return a->align == b->align && a->left == b->left && a->right == b->right && a->first == b->first &&
-           a->before == b->before && a->after == b->after && a->line == b->line && a->ntabs == b->ntabs &&
+           a->before == b->before && a->after == b->after && a->line == b->line && a->atleast == b->atleast && a->ntabs == b->ntabs &&
            !memcmp(a->tabs, b->tabs, a->ntabs * sizeof(int));
 }
 
@@ -457,17 +623,25 @@ static void write_text(Buf *b, const WCHAR *s, int n)
     }
 }
 
+static void close_lists(Buf *b, int *open, int to)
+{
+    for (; *open > to; --*open) buf_str(b, "</text:list-item></text:list>");
+}
+
 BOOL odt_write(const WCHAR *path, const Doc *d, WCHAR *err, int cch)
 {
     Buf body = { 0 }, autos = { 0 }, c = { 0 }, man = { 0 };
     const Para **pstyles = calloc(d->n + 1, sizeof(Para *));
     const CharProps **tstyles = NULL;
-    int np = 0, nt = 0, nimg = 0, r = 0, curlist = 0;
+    int np = 0, nt = 0, nimg = 0, r = 0, open = 0, inlist = -1;
+    BOOL skipped[LIST_LEVELS] = { 0 };
+    Lists lists;
     struct { BYTE *png; DWORD size; } *imgs = NULL;
     zwriter *w;
     static const char *numfmt[] = { "", "", "1", "a", "A", "i", "I" };
     int ntables = 0;
 
+    doc_lists(d, &lists);
     for (int i = 0; i < d->n; i++)
     {
         const Para *p = &d->p[i];
@@ -480,7 +654,7 @@ BOOL odt_write(const WCHAR *path, const Doc *d, WCHAR *err, int cch)
             BOOL row_start = i == 0 || d->p[i - 1].row != p->row;
             if (i == 0 || !(d->p[i - 1].row > 0))
             {
-                if (curlist) { buf_str(&body, "</text:list>"); curlist = 0; }
+                close_lists(&body, &open, 0);
                 ntables++;
                 buf_printf(&body, "<table:table table:name=\"Table%d\" table:style-name=\"Tb%d\">", ntables, ntables);
                 buf_printf(&autos, "<style:style style:name=\"Tb%d\" style:family=\"table\"><style:table-properties", ntables);
@@ -498,13 +672,25 @@ BOOL odt_write(const WCHAR *path, const Doc *d, WCHAR *err, int cch)
             if (row_start || d->p[i - 1].cell_end)
                 buf_str(&body, "<table:table-cell table:style-name=\"TbCell\" office:value-type=\"string\">");
         }
-        if (p->list != curlist)
+        /* an inner list is inside the item it belongs to, which stays open until the next one of its level */
+        close_lists(&body, &open, lists.list[i] < 0 || lists.list[i] != inlist ? 0 : lists.level[i] + 1);
+        if (lists.list[i] >= 0)
         {
-            if (curlist) buf_str(&body, "</text:list>");
-            if (p->list) buf_printf(&body, "<text:list text:style-name=\"L%d\">", p->list);
-            curlist = p->list;
+            int lv = lists.level[i], start = lists.defs[lists.list[i]].lv[lv].start;
+            BOOL first = open <= lv;
+            if (!first) buf_str(&body, "</text:list-item>");
+            for (; open <= lv; open++)
+            {
+                if (open) buf_str(&body, "<text:list>"); else buf_printf(&body, "<text:list text:style-name=\"L%d\">", lists.list[i] + 1);
+                skipped[open] = open < lv;
+                if (open < lv) buf_str(&body, "<text:list-item>");
+            }
+            if (p->list != LS_BULLET && ((first && p->num != start) || skipped[lv]))
+                buf_printf(&body, "<text:list-item text:start-value=\"%d\">", p->num);
+            else buf_str(&body, "<text:list-item>");
+            skipped[lv] = FALSE;
+            inlist = lists.list[i];
         }
-        if (curlist) buf_str(&body, "<text:list-item>");
         buf_printf(&body, "<text:p text:style-name=\"P%d\">", ps + 1);
         for (int j = 0; j < p->nruns; j++)
         {
@@ -537,7 +723,7 @@ BOOL odt_write(const WCHAR *path, const Doc *d, WCHAR *err, int cch)
         {
             const Row *row = &d->rows[p->row - 1];
             BOOL last = i == d->n - 1 || d->p[i + 1].row != p->row;
-            if (curlist && (p->cell_end || last)) { buf_str(&body, "</text:list-item></text:list>"); curlist = 0; }
+            if (p->cell_end || last) close_lists(&body, &open, 0);
             if (p->cell_end || last) buf_str(&body, "</table:table-cell>");
             if (last)
             {
@@ -547,9 +733,8 @@ BOOL odt_write(const WCHAR *path, const Doc *d, WCHAR *err, int cch)
                 if (i == d->n - 1 || !(d->p[i + 1].row > 0)) buf_str(&body, "</table:table>");
             }
         }
-        if (curlist) buf_str(&body, "</text:list-item>");
     }
-    if (curlist) buf_str(&body, "</text:list>");
+    close_lists(&body, &open, 0);
 
     for (int i = 0; i < np; i++)
     {
@@ -563,7 +748,7 @@ BOOL odt_write(const WCHAR *path, const Doc *d, WCHAR *err, int cch)
         len_in(&autos, "fo:margin-top", p->before);
         len_in(&autos, "fo:margin-bottom", p->after);
         if (p->line > 0) buf_printf(&autos, " fo:line-height=\"%d%%\"", p->line * 100 / 240);
-        else if (p->line < 0) len_in(&autos, "fo:line-height", -p->line);
+        else if (p->line < 0) len_in(&autos, p->atleast ? "style:line-height-at-least" : "fo:line-height", -p->line);
         if (p->ntabs)
         {
             buf_str(&autos, "><style:tab-stops>");
@@ -593,19 +778,27 @@ BOOL odt_write(const WCHAR *path, const Doc *d, WCHAR *err, int cch)
     }
     buf_str(&autos, "<style:style style:name=\"TbCell\" style:family=\"table-cell\"><style:table-cell-properties "
                     "fo:padding=\"0.04in\" fo:border=\"0.5pt solid #000000\"/></style:style>");
-    for (int l = 1; l <= LS_UROMAN; l++)
+    for (int l = 0; l < lists.ndefs; l++)
     {
-        if (l == LS_BULLET)
-            buf_str(&autos, "<text:list-style style:name=\"L1\"><text:list-level-style-bullet text:level=\"1\" text:bullet-char=\"\xE2\x80\xA2\">"
-                            "<style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\">"
-                            "<style:list-level-label-alignment text:label-followed-by=\"listtab\" fo:text-indent=\"-0.25in\" fo:margin-left=\"0.5in\"/>"
-                            "</style:list-level-properties></text:list-level-style-bullet></text:list-style>");
-        else
-            buf_printf(&autos, "<text:list-style style:name=\"L%d\"><text:list-level-style-number text:level=\"1\" style:num-suffix=\".\" style:num-format=\"%s\">"
-                               "<style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\">"
-                               "<style:list-level-label-alignment text:label-followed-by=\"listtab\" fo:text-indent=\"-0.25in\" fo:margin-left=\"0.5in\"/>"
-                               "</style:list-level-properties></text:list-level-style-number></text:list-style>", l, numfmt[l]);
+        buf_printf(&autos, "<text:list-style style:name=\"L%d\">", l + 1);
+        for (int k = 0; k < LIST_LEVELS; k++)
+        {
+            static const char *const bullets[] = { "\xE2\x80\xA2", "o", "\xE2\x96\xAA" };
+            int kind = lists.defs[l].lv[k].kind, label = lists.defs[l].lv[k].label, start = lists.defs[l].lv[k].start;
+            int left = lists.defs[l].lv[k].left, first = lists.defs[l].lv[k].first;
+            if (!kind) { kind = lists.defs[l].lv[0].kind == LS_BULLET ? LS_BULLET : LS_DECIMAL; label = LT_PERIOD; start = 1; left = 720 * (k + 1); first = -360; }
+            if (kind == LS_BULLET) buf_printf(&autos, "<text:list-level-style-bullet text:level=\"%d\" text:bullet-char=\"%s\">", k + 1, bullets[k % 3]);
+            else buf_printf(&autos, "<text:list-level-style-number text:level=\"%d\"%s%s style:num-format=\"%s\" text:start-value=\"%d\">", k + 1,
+                            label == LT_PARENS ? " style:num-prefix=\"(\"" : "", label == LT_PERIOD ? " style:num-suffix=\".\"" : label == LT_PLAIN ? "" : " style:num-suffix=\")\"",
+                            numfmt[kind], start);
+            buf_str(&autos, "<style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\">"
+                            "<style:list-level-label-alignment text:label-followed-by=\"listtab\"");
+            len_in(&autos, "fo:text-indent", first); len_in(&autos, "fo:margin-left", left);
+            buf_printf(&autos, "/></style:list-level-properties></text:list-level-style-%s>", kind == LS_BULLET ? "bullet" : "number");
+        }
+        buf_str(&autos, "</text:list-style>");
     }
+    lists_free(&lists);
 
     buf_str(&c, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                 "<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "

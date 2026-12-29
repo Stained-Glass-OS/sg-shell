@@ -1604,6 +1604,14 @@ from it), `ooxml.c` (.docx), `odf.c` (.odt), `xml.c` (a small XML reader),
   control's and text's screen place, every ribbon item's screen rectangle
   and state, the ruler's markers, the status bar's zoom buttons, the print
   preview's page and buttons, the last message box.
+- **What a file has that WordPad has not** (i1868): the readers set `Doc.lost`
+  for anything outside their lists of known elements (`check_ppr`/`check_rpr`
+  in ooxml.c, `check_props` in odf.c, `rtf_look` for RTF, which RichEdit reads
+  itself): the warning bar. Teach a reader something new and take it off the
+  list there. RichEdit has numbers and indents but no lists or levels:
+  `doc_lists()` makes them again for both writers. The file's page is used for
+  that document only (`use_page`). Gate: `test/wordpad-keep-check.sh`
+  (display :198, LibreOffice reads the numbers of the saved files).
 - **Gate: `test/wordpad-check.sh`** (display :197, `SG_WINE_DIR` an install
   or a build tree): 82 checks -- `wordpad.exe` via App Paths, write.exe and
   Wine's wordpad.exe handing off (0180); Bold, Center, Start a list, the

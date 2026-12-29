@@ -94,9 +94,13 @@ typedef struct {
     char *based;
 } Style;
 
+typedef struct ListCount { const XNode *abs; int numid, n[LIST_LEVELS], on[LIST_LEVELS]; struct ListCount *next; } ListCount;
+
 typedef struct {
     zarchive *z;
     Doc *d;
+    ListCount *counts;
+    int *seen, nseen;           /* the nums that have been used */
     Style *styles; int nstyles;
     XNode *stylesx, *numx, *relsx;
     CharProps base;             /* docDefaults */
@@ -173,53 +177,210 @@ static void style_ppr(Reader *r, const char *id, Para *p, int depth)
     apply_ppr(r, s->ppr, p);
 }
 
-/* numbering.xml: numId -> abstractNumId -> the first level's numFmt */
-static int list_style(Reader *r, int numid, int ilvl)
+/* numbering.xml's num with this number, and the abstractNum it is made of (which may only name a style's) */
+static const XNode *num_node(Reader *r, int numid, const XNode **abstract)
 {
-    const XNode *root = xml_child(r->numx, "numbering");
-    char want[16];
-    const char *abs = NULL;
-    if (!root || numid <= 0) return numid > 0 ? LS_BULLET : LS_NONE;
-    snprintf(want, sizeof(want), "%d", numid);
-    for (int i = 0; i < root->nkids; i++)
+    const XNode *root = xml_child(r->numx, "numbering"), *num = NULL;
+    for (int tries = 0; root && tries < 4; tries++)
     {
-        const XNode *k = root->kids[i];
-        if (k->name && !strcmp(xml_local(k->name), "num") && xml_attr(k, "numId") && !strcmp(xml_attr(k, "numId"), want))
+        const XNode *a, *link;
+        const Style *st;
+        const char *abs = NULL;
+        *abstract = NULL;
+        for (int i = 0; i < root->nkids && !abs; i++)
         {
-            const XNode *a = xml_child(k, "abstractNumId");
-            abs = a ? xml_attr(a, "val") : NULL;
+            const XNode *k = root->kids[i];
+            if (!k->name || strcmp(xml_local(k->name), "num") || ival(k, "numId", -1) != numid) continue;
+            num = k;
+            abs = (a = xml_child(k, "abstractNumId")) ? xml_attr(a, "val") : NULL;
         }
-    }
-    for (int i = 0; abs && i < root->nkids; i++)
-    {
-        const XNode *k = root->kids[i];
-        if (k->name && !strcmp(xml_local(k->name), "abstractNum") && xml_attr(k, "abstractNumId") &&
-            !strcmp(xml_attr(k, "abstractNumId"), abs))
+        for (int i = 0; abs && i < root->nkids; i++)
         {
+            const XNode *k = root->kids[i];
+            if (k->name && !strcmp(xml_local(k->name), "abstractNum") && xml_attr(k, "abstractNumId") &&
+                !strcmp(xml_attr(k, "abstractNumId"), abs)) { *abstract = k; break; }
+        }
+        if (!*abstract) return NULL;
+        if (!(link = xml_child(*abstract, "numStyleLink")) || !(st = find_style(r, xml_attr(link, "val"))) ||
+            !(a = xml_child(xml_child(st->ppr, "numPr"), "numId"))) return num;
+        numid = ival(a, "val", 0);
+    }
+    return NULL;
+}
+
+static const XNode *level_of(const XNode *x, const char *name, int ilvl)
+{
+    for (int i = 0; x && i < x->nkids; i++)
+        if (x->kids[i]->name && !strcmp(xml_local(x->kids[i]->name), name) && ival(x->kids[i], "ilvl", 0) == ilvl) return x->kids[i];
+    return NULL;
+}
+
+static const XNode *list_level(const XNode *num, const XNode *abstract, int ilvl)
+{
+    const XNode *l = xml_child(level_of(num, "lvlOverride", ilvl), "lvl");
+    return l ? l : level_of(abstract, "lvl", ilvl);
+}
+
+/* the first number of a level: its w:start, or the one the num says instead */
+static int level_start(const XNode *num, const XNode *abstract, int ilvl, BOOL *restarts)
+{
+    const XNode *s = xml_child(level_of(num, "lvlOverride", ilvl), "startOverride");
+    if (restarts) *restarts = s != NULL;
+    if (!s) s = xml_child(list_level(num, abstract, ilvl), "start");
+    return s ? ival(s, "val", 1) : 1;
+}
+
+/* a paragraph's list, once all that says it has been read: the kind, how the number is written, and the number. (All
+ * began at 1 again, and only the outermost level's indent was used.) */
+static void finish_list(Reader *r, Para *p)
+{
+    const XNode *abs, *num, *l, *x;
+    const char *v, *text;
+    int lv = p->ilvl, i;
+    ListCount *c;
+    BOOL restarts;
+
+    p->list = LS_NONE;
+    if (p->numid <= 0) return;
+    if (lv < 0 || lv > 8) lv = 0;
+    num = num_node(r, p->numid, &abs);
+    l = num ? list_level(num, abs, lv) : NULL;
+    text = (x = xml_child(l, "lvlText")) ? xml_attr(x, "val") : NULL;
+    v = (x = xml_child(l, "numFmt")) ? xml_attr(x, "val") : NULL;
+    if (!l) p->list = LS_BULLET;
+    else if (!v || !strcmp(v, "decimal")) p->list = v || (text && strchr(text, '%')) ? LS_DECIMAL : LS_BULLET;
+    else if (!strcmp(v, "bullet"))
+    {
+        /* the bullets Word's own lists have are written again by level; another sign becomes one of them */
+        static const char *const usual[] = { "\xE2\x80\xA2", "\xC2\xB7", "\xEF\x82\xB7", "o", "\xEF\x82\xA7", "\xE2\x96\xAA" };
+        BOOL known = !text;
+        for (i = 0; i < (int)ARRAYSIZE(usual); i++) if (text && !strcmp(text, usual[i])) known = TRUE;
+        if (!known || xml_child(l, "lvlPicBulletId")) r->d->lost = 1;
+        p->list = LS_BULLET;
+    }
+    else if (!strcmp(v, "lowerLetter")) p->list = LS_LALPHA;
+    else if (!strcmp(v, "upperLetter")) p->list = LS_UALPHA;
+    else if (!strcmp(v, "lowerRoman")) p->list = LS_LROMAN;
+    else if (!strcmp(v, "upperRoman")) p->list = LS_UROMAN;
+    else if (!strcmp(v, "none")) { if (text && *text) r->d->lost = 1; return; }
+    else { p->list = LS_DECIMAL; r->d->lost = 1; }
+    if (!p->left && !p->first) { p->left = 720 * (lv + 1); p->first = -360; }
+    if (p->list == LS_BULLET || !num) return;
+
+    if (text)
+    {
+        /* 1. 1) (1) 1 are RichEdit's; "1.2." or "Article 1" are not */
+        const char *n = strrchr(text, '%'), *after = n && n[1] ? n + 2 : "";
+        size_t before = n ? (size_t)(n - text) : 0;
+        p->label = !strcmp(after, ")") ? (before == 1 && text[0] == '(' ? LT_PARENS : LT_PAREN) : *after == ')' ? LT_PAREN : *after ? LT_PERIOD : LT_PLAIN;
+        if (!n || n[1] != '1' + lv || (before && p->label != LT_PARENS) || (*after && strcmp(after, ".") && strcmp(after, ")"))) r->d->lost = 1;
+    }
+    /* lists made of the same abstractNum count on, unless they say where they start */
+    for (c = r->counts; c && c->abs != abs; c = c->next) ;
+    if (!c)
+    {
+        c = calloc(1, sizeof(*c));
+        c->abs = abs; c->next = r->counts; r->counts = c;
+    }
+    if (c->numid != p->numid)
+    {
+        BOOL seen = FALSE;
+        for (i = 0; i < r->nseen; i++) if (r->seen[i] == p->numid) seen = TRUE;
+        if (!seen)
+        {
+            for (i = 0; i < LIST_LEVELS; i++) { level_start(num, abs, i, &restarts); if (restarts) c->on[i] = 0; }
+            r->seen = realloc(r->seen, (r->nseen + 1) * sizeof(int));
+            r->seen[r->nseen++] = p->numid;
+        }
+        c->numid = p->numid;
+    }
+    c->n[lv] = c->on[lv] ? c->n[lv] + 1 : level_start(num, abs, lv, NULL);
+    c->on[lv] = 1;
+    for (i = lv + 1; i < LIST_LEVELS; i++)
+        if (!(x = xml_child(list_level(num, abs, i), "lvlRestart")) || ival(x, "val", 0) > lv) c->on[i] = 0;
+    p->num = min(max(c->n[lv], 0), 32767);
+    p->has_num = 1;
+}
+
+static void apply_ind(const XNode *k, Para *p)
+{
+    const char *v;
+    if ((v = xml_attr(k, "left")) || (v = xml_attr(k, "start"))) p->left = atoi(v);
+    if ((v = xml_attr(k, "right")) || (v = xml_attr(k, "end"))) p->right = atoi(v);
+    if ((v = xml_attr(k, "firstLine"))) p->first = atoi(v);
+    if ((v = xml_attr(k, "hanging"))) p->first = -atoi(v);
+}
+
+/* what this program knows of, or what it does not matter to lose; anything else is said to be lost */
+static BOOL one_of(const char *n, const char *const *names)
+{
+    for (; *names; names++) if (!strcmp(n, *names)) return TRUE;
+    return FALSE;
+}
+
+static void check_ppr(Reader *r, const XNode *ppr)
+{
+    static const char *const known[] = { "jc", "ind", "spacing", "numPr", "tabs", "pStyle", "rPr", "keepNext", "keepLines", "widowControl",
+        "contextualSpacing", "outlineLvl", "autoSpaceDE", "autoSpaceDN", "adjustRightInd", "snapToGrid", "suppressAutoHyphens", "textAlignment",
+        "suppressLineNumbers", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct", "mirrorIndents", "cnfStyle", "divId", "sectPr", NULL };
+    for (int i = 0; ppr && i < ppr->nkids; i++)
+    {
+        const XNode *k = ppr->kids[i];
+        const char *n = k->name ? xml_local(k->name) : NULL;
+        if (!n) continue;
+        if (!strcmp(n, "sectPr")) r->d->lost = 1;                       /* a section's end */
+        else if (!one_of(n, known) && on_off(k)) r->d->lost = 1;        /* borders, shading, frames, page breaks, right to left */
+        else if (!strcmp(n, "tabs"))
             for (int j = 0; j < k->nkids; j++)
             {
-                const XNode *l = k->kids[j];
-                if (l->name && !strcmp(xml_local(l->name), "lvl") && ival(l, "ilvl", 0) == ilvl)
-                {
-                    const XNode *f = xml_child(l, "numFmt");
-                    const char *v = f ? xml_attr(f, "val") : NULL;
-                    if (!v || !strcmp(v, "bullet")) return LS_BULLET;
-                    if (!strcmp(v, "lowerLetter")) return LS_LALPHA;
-                    if (!strcmp(v, "upperLetter")) return LS_UALPHA;
-                    if (!strcmp(v, "lowerRoman")) return LS_LROMAN;
-                    if (!strcmp(v, "upperRoman")) return LS_UROMAN;
-                    if (!strcmp(v, "none")) return LS_NONE;
-                    return LS_DECIMAL;
-                }
+                const char *v = xml_attr(k->kids[j], "val"), *l = xml_attr(k->kids[j], "leader");
+                if (k->kids[j]->name && ((v && strcmp(v, "left") && strcmp(v, "start") && strcmp(v, "clear") && strcmp(v, "num")) || (l && strcmp(l, "none"))))
+                    r->d->lost = 1;
             }
-        }
     }
-    return LS_BULLET;
+}
+
+static void check_rpr(Reader *r, const XNode *rpr)
+{
+    static const char *const known[] = { "b", "i", "u", "strike", "vertAlign", "sz", "rFonts", "color", "highlight", "shd", "rStyle", "bCs", "iCs",
+        "szCs", "lang", "noProof", "kern", "webHidden", "eastAsianLayout", "cs", "specVanish", "ligatures", "numForm", "numSpacing", "cntxtAlts",
+        "snapToGrid", NULL };
+    for (int i = 0; rpr && i < rpr->nkids; i++)
+    {
+        const XNode *k = rpr->kids[i];
+        const char *n = k->name ? xml_local(k->name) : NULL, *v = xml_attr(k, "val");
+        if (!n) continue;
+        if (!one_of(n, known) && on_off(k) && !(v && (!strcmp(n, "spacing") || !strcmp(n, "position")) && !atoi(v)) &&
+            !(v && !strcmp(n, "w") && atoi(v) == 100)) r->d->lost = 1;  /* capitals, spacing, effects, hidden text, tracked changes */
+        if (!strcmp(n, "u") && v && strcmp(v, "single") && strcmp(v, "none") && strcmp(v, "words")) r->d->lost = 1;
+        if (!strcmp(n, "shd") && v && strcmp(v, "clear") && strcmp(v, "nil")) r->d->lost = 1;
+    }
+}
+
+/* the formatting of the styles a paragraph or its text has, and a heading, which is only its look afterwards */
+static void check_style(Reader *r, const char *id, int depth)
+{
+    const Style *s = find_style(r, id);
+    if (!s || depth > 10) return;
+    if (xml_child(s->ppr, "outlineLvl")) r->d->lost = 1;
+    check_ppr(r, s->ppr);
+    check_rpr(r, s->rpr);
+    if (s->based) check_style(r, s->based, depth + 1);
 }
 
 static void apply_ppr(Reader *r, const XNode *ppr, Para *p)
 {
+    const XNode *np, *x, *abs, *num;
     if (!ppr) return;
+    if ((np = xml_child(ppr, "numPr")))
+    {
+        /* the list's level has an indent, which the paragraph's (or style's) own goes over */
+        if ((x = xml_child(np, "numId"))) p->numid = ival(x, "val", 0);
+        if ((x = xml_child(np, "ilvl"))) p->ilvl = ival(x, "val", 0);
+        num = p->numid > 0 ? num_node(r, p->numid, &abs) : NULL;
+        x = num ? xml_child(xml_child(list_level(num, abs, p->ilvl), "pPr"), "ind") : NULL;
+        if (x) apply_ind(x, p);
+    }
     for (int i = 0; i < ppr->nkids; i++)
     {
         const XNode *k = ppr->kids[i];
@@ -234,14 +395,7 @@ static void apply_ppr(Reader *r, const XNode *ppr, Para *p)
             else if (!strcmp(v, "both") || !strcmp(v, "distribute")) p->align = AL_JUSTIFY;
             else p->align = AL_LEFT;
         }
-        else if (!strcmp(n, "ind"))
-        {
-            const char *v;
-            if ((v = xml_attr(k, "left")) || (v = xml_attr(k, "start"))) p->left = atoi(v);
-            if ((v = xml_attr(k, "right")) || (v = xml_attr(k, "end"))) p->right = atoi(v);
-            if ((v = xml_attr(k, "firstLine"))) p->first = atoi(v);
-            if ((v = xml_attr(k, "hanging"))) p->first = -atoi(v);
-        }
+        else if (!strcmp(n, "ind")) apply_ind(k, p);
         else if (!strcmp(n, "spacing"))
         {
             const char *v, *rule = xml_attr(k, "lineRule");
@@ -251,13 +405,9 @@ static void apply_ppr(Reader *r, const XNode *ppr, Para *p)
             {
                 int l = atoi(v);
                 if (!rule || !strcmp(rule, "auto")) p->line = l > 0 ? l : 240;
-                else p->line = -l;          /* exact / at least: twips */
+                else p->line = l > 0 ? -l : 240;        /* twips */
+                p->atleast = p->line < 0 && !strcmp(rule, "atLeast");
             }
-        }
-        else if (!strcmp(n, "numPr"))
-        {
-            const XNode *id = xml_child(k, "numId"), *lv = xml_child(k, "ilvl");
-            p->list = list_style(r, id ? ival(id, "val", 0) : 0, lv ? ival(lv, "val", 0) : 0);
         }
         else if (!strcmp(n, "tabs"))
         {
@@ -332,8 +482,9 @@ static void read_run(Reader *r, const XNode *run, Para *p, const CharProps *pcp)
     if (rpr)
     {
         const XNode *rs = xml_child(rpr, "rStyle");
-        if (rs) style_rpr(r, xml_attr(rs, "val"), &cp, 0);
+        if (rs) { style_rpr(r, xml_attr(rs, "val"), &cp, 0); check_style(r, xml_attr(rs, "val"), 0); }
         apply_rpr(rpr, &cp);
+        check_rpr(r, rpr);
     }
     for (int i = 0; i < run->nkids; i++)
     {
@@ -353,7 +504,12 @@ static void read_run(Reader *r, const XNode *run, Para *p, const CharProps *pcp)
                 }
         }
         else if (!strcmp(n, "tab")) para_add_text(p, &cp, L"\t", 1);
-        else if (!strcmp(n, "br") || !strcmp(n, "cr")) para_add_text(p, &cp, L"\v", 1);
+        else if (!strcmp(n, "br") || !strcmp(n, "cr"))
+        {
+            const char *t = xml_attr(k, "type");
+            if (t && strcmp(t, "textWrapping")) r->d->lost = 1;         /* a new page or column */
+            para_add_text(p, &cp, L"\v", 1);
+        }
         else if (!strcmp(n, "noBreakHyphen")) para_add_text(p, &cp, L"\x2011", 1);
         else if (!strcmp(n, "sym"))
         {
@@ -366,12 +522,17 @@ static void read_run(Reader *r, const XNode *run, Para *p, const CharProps *pcp)
             int w = ext ? (int)(_atoi64(xml_attr(ext, "cx") ? xml_attr(ext, "cx") : "0") / 635) : 0;
             int h = ext ? (int)(_atoi64(xml_attr(ext, "cy") ? xml_attr(ext, "cy") : "0") / 635) : 0;
             if (blip) add_picture(r, p, xml_attr(blip, "embed"), w, h, &cp);
+            if (!blip || find_desc(k, "anchor")) r->d->lost = 1;        /* a shape, a chart; a picture the text goes around */
         }
         else if (!strcmp(n, "pict") || !strcmp(n, "object"))
         {
             const XNode *im = find_desc(k, "imagedata");
             if (im) add_picture(r, p, xml_attr(im, "id"), 0, 0, &cp);
+            r->d->lost = 1;
         }
+        else if (strcmp(n, "rPr") && strcmp(n, "lastRenderedPageBreak") && strcmp(n, "softHyphen") && strcmp(n, "AlternateContent"))
+            r->d->lost = 1;             /* a field, a foot note, a comment, deleted text */
+        else if (!strcmp(n, "AlternateContent")) r->d->lost = 1;
     }
 }
 
@@ -385,7 +546,11 @@ static void read_inline(Reader *r, const XNode *x, Para *p, const CharProps *cp)
         if (!strcmp(n, "r")) read_run(r, k, p, cp);
         else if (!strcmp(n, "hyperlink") || !strcmp(n, "ins") || !strcmp(n, "smartTag") || !strcmp(n, "fldSimple") ||
                  !strcmp(n, "customXml") || !strcmp(n, "sdtContent") || !strcmp(n, "sdt") || !strcmp(n, "moveTo"))
+        {
+            if (strcmp(n, "smartTag") && strcmp(n, "customXml") && strcmp(n, "sdtContent")) r->d->lost = 1;
             read_inline(r, k, p, cp);
+        }
+        else if (strcmp(n, "pPr") && strcmp(n, "proofErr") && strncmp(n, "bookmark", 8) && strncmp(n, "perm", 4)) r->d->lost = 1;
     }
 }
 
@@ -400,6 +565,13 @@ static void read_table(Reader *r, const XNode *tbl, int depth)
         if (grid->kids[i]->name && !strcmp(xml_local(grid->kids[i]->name), "gridCol"))
             gridw[ngrid++] = ival(grid->kids[i], "w", 0);
     r->in_table++;
+    {
+        /* its lines are single black ones here */
+        const XNode *pr = xml_child(tbl, "tblPr"), *st = xml_child(pr, "tblStyle"), *jc = xml_child(pr, "jc");
+        const char *v = st ? xml_attr(st, "val") : NULL;
+        if ((v && strcmp(v, "TableGrid") && strcmp(v, "TableNormal")) || xml_child(pr, "shd") || xml_child(pr, "tblpPr") ||
+            (jc && xml_attr(jc, "val") && strcmp(xml_attr(jc, "val"), "left") && strcmp(xml_attr(jc, "val"), "start"))) r->d->lost = 1;
+    }
     for (int i = 0; i < tbl->nkids; i++)
     {
         const XNode *tr = tbl->kids[i];
@@ -414,6 +586,10 @@ static void read_table(Reader *r, const XNode *tbl, int depth)
             if (!tc->name || strcmp(xml_local(tc->name), "tc")) continue;
             pr = xml_child(tc, "tcPr");
             if ((span = xml_child(pr, "gridSpan"))) spans = max(1, ival(span, "val", 1));
+            for (int k = 0; pr && k < pr->nkids; k++)
+                if (pr->kids[k]->name && strcmp(xml_local(pr->kids[k]->name), "tcW") && strcmp(xml_local(pr->kids[k]->name), "cnfStyle") &&
+                    strcmp(xml_local(pr->kids[k]->name), "hideMark") && !(!strcmp(xml_local(pr->kids[k]->name), "vAlign") &&
+                    xml_attr(pr->kids[k], "val") && !strcmp(xml_attr(pr->kids[k], "val"), "top"))) r->d->lost = 1;     /* joined, shaded cells, own borders */
             if ((w = xml_child(pr, "tcW")) && (!xml_attr(w, "type") || !strcmp(xml_attr(w, "type"), "dxa")))
                 width = ival(w, "w", 0);
             if (width <= 0)
@@ -423,6 +599,7 @@ static void read_table(Reader *r, const XNode *tbl, int depth)
             x += width;
             row.cellx[row.ncells++] = x;
             read_block(r, tc, depth + 1);
+            if (find_desc(tc, "tbl")) r->d->lost = 1;
             if (r->d->n == start) { Para *p = doc_add_para(r->d); *p = r->basepara; p->runs = NULL; p->nruns = p->cap = 0; }
             for (int k = start; k < r->d->n; k++) { r->d->p[k].cell = cell; r->d->p[k].cell_end = k == r->d->n - 1; r->d->p[k].row = -1; }
             cell++;
@@ -432,6 +609,20 @@ static void read_table(Reader *r, const XNode *tbl, int depth)
         for (int k = first; k < r->d->n; k++) if (r->d->p[k].row == -1) r->d->p[k].row = n;
     }
     r->in_table--;
+}
+
+/* the document's page (it was printed and saved with the program's own) */
+static void read_section(Reader *r, const XNode *s)
+{
+    const XNode *sz = xml_child(s, "pgSz"), *m = xml_child(s, "pgMar"), *c = xml_child(s, "cols");
+    if (sz && ival(sz, "w", 0) >= 1440 && ival(sz, "h", 0) >= 1440 && ival(sz, "w", 0) <= 44640 && ival(sz, "h", 0) <= 44640)
+    {
+        r->d->pagew = ival(sz, "w", 0); r->d->pageh = ival(sz, "h", 0);
+        SetRect(&r->d->margins, m ? ival(m, "left", 1440) : 1440, m ? abs(ival(m, "top", 1440)) : 1440,
+                m ? ival(m, "right", 1440) : 1440, m ? abs(ival(m, "bottom", 1440)) : 1440);
+    }
+    if (xml_child(s, "headerReference") || xml_child(s, "footerReference") || xml_child(s, "pgBorders") || xml_child(s, "lnNumType") ||
+        (c && ival(c, "num", 1) > 1)) r->d->lost = 1;
 }
 
 static void read_block(Reader *r, const XNode *x, int depth)
@@ -453,18 +644,22 @@ static void read_block(Reader *r, const XNode *x, int depth)
             if (ppr)
             {
                 const XNode *ps = xml_child(ppr, "pStyle");
-                if (ps) { style_ppr(r, xml_attr(ps, "val"), p, 0); style_rpr(r, xml_attr(ps, "val"), &cp, 0); }
+                if (ps) { style_ppr(r, xml_attr(ps, "val"), p, 0); style_rpr(r, xml_attr(ps, "val"), &cp, 0); check_style(r, xml_attr(ps, "val"), 0); }
                 else { style_ppr(r, "Normal", p, 0); style_rpr(r, "Normal", &cp, 0); }
                 apply_ppr(r, ppr, p);
+                check_ppr(r, ppr);
             }
             else { style_ppr(r, "Normal", p, 0); style_rpr(r, "Normal", &cp, 0); }
             runs = p->runs; (void)runs;
+            finish_list(r, p);
             read_inline(r, k, p, &cp);
         }
         else if (!strcmp(n, "tbl") && !r->in_table) read_table(r, k, depth + 1);
         else if (!strcmp(n, "tbl") || !strcmp(n, "tr") || !strcmp(n, "tc") || !strcmp(n, "sdt") ||
                  !strcmp(n, "sdtContent") || !strcmp(n, "customXml") || !strcmp(n, "ins"))
             read_block(r, k, depth + 1);
+        else if (!strcmp(n, "sectPr") && !depth) read_section(r, k);
+        if (!strcmp(n, "sdt") || !strcmp(n, "ins") || !strcmp(n, "del") || !strcmp(n, "altChunk")) r->d->lost = 1;
     }
 }
 
@@ -515,7 +710,8 @@ BOOL docx_read(const WCHAR *path, Doc *d, WCHAR *err, int cch)
     if (body) read_block(&r, body, 0);
     if (!d->n) doc_add_para(d);
     for (int i = 0; i < r.nstyles; i++) { free(r.styles[i].id); free(r.styles[i].based); }
-    free(r.styles);
+    free(r.styles); free(r.seen);
+    while (r.counts) { ListCount *c = r.counts; r.counts = c->next; free(c); }
     xml_free(doc); xml_free(r.stylesx); xml_free(r.numx); xml_free(r.relsx);
     zip_close(&z);
     return TRUE;
@@ -587,9 +783,11 @@ BOOL docx_write(const WCHAR *path, const Doc *d, WCHAR *err, int cch)
 {
     Buf doc = { 0 }, rels = { 0 }, ct = { 0 }, num = { 0 };
     zwriter *w;
-    int nimg = 0, used[7] = { 0 }, r = 0;
+    int nimg = 0, r = 0;
+    Lists lists;
     struct { BYTE *png; DWORD size; } *imgs = NULL;
 
+    doc_lists(d, &lists);
     buf_str(&doc, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
                   "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" "
                   "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" "
@@ -627,7 +825,7 @@ BOOL docx_write(const WCHAR *path, const Doc *d, WCHAR *err, int cch)
                            p->cell < row->ncells ? row->cellx[p->cell] - (p->cell ? row->cellx[p->cell - 1] : 0) : 2000);
         }
         buf_str(&doc, "<w:p><w:pPr>");
-        if (p->list) { used[p->list] = 1; buf_printf(&doc, "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"%d\"/></w:numPr>", p->list); }
+        if (p->list) buf_printf(&doc, "<w:numPr><w:ilvl w:val=\"%d\"/><w:numId w:val=\"%d\"/></w:numPr>", lists.level[i], lists.list[i] + 1);
         if (p->ntabs)
         {
             buf_str(&doc, "<w:tabs>");
@@ -636,7 +834,7 @@ BOOL docx_write(const WCHAR *path, const Doc *d, WCHAR *err, int cch)
         }
         buf_printf(&doc, "<w:spacing w:before=\"%d\" w:after=\"%d\" ", p->before, p->after);
         if (p->line >= 0) buf_printf(&doc, "w:line=\"%d\" w:lineRule=\"auto\"/>", p->line ? p->line : 240);
-        else buf_printf(&doc, "w:line=\"%d\" w:lineRule=\"exact\"/>", -p->line);
+        else buf_printf(&doc, "w:line=\"%d\" w:lineRule=\"%s\"/>", -p->line, p->atleast ? "atLeast" : "exact");
         if (p->left || p->right || p->first)
         {
             buf_printf(&doc, "<w:ind w:left=\"%d\" w:right=\"%d\" ", p->left, p->right);
@@ -703,15 +901,31 @@ BOOL docx_write(const WCHAR *path, const Doc *d, WCHAR *err, int cch)
 
     buf_str(&num, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
                   "<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">");
-    for (int l = 1; l <= LS_UROMAN; l++)
-        if (used[l])
-            buf_printf(&num, "<w:abstractNum w:abstractNumId=\"%d\"><w:multiLevelType w:val=\"singleLevel\"/>"
-                             "<w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"%s\"/><w:lvlText w:val=\"%s\"/>"
-                             "<w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"720\" w:hanging=\"360\"/></w:pPr>%s</w:lvl></w:abstractNum>",
-                       l, NUMFMT[l], l == LS_BULLET ? "\xE2\x80\xA2" : "%1.",
-                       l == LS_BULLET ? "<w:rPr><w:rFonts w:ascii=\"Symbol\" w:hAnsi=\"Symbol\" w:hint=\"default\"/></w:rPr>" : "");
-    for (int l = 1; l <= LS_UROMAN; l++)
-        if (used[l]) buf_printf(&num, "<w:num w:numId=\"%d\"><w:abstractNumId w:val=\"%d\"/></w:num>", l, l);
+    for (int l = 0; l < lists.ndefs; l++)
+    {
+        buf_printf(&num, "<w:abstractNum w:abstractNumId=\"%d\"><w:multiLevelType w:val=\"hybridMultilevel\"/>", l + 1);
+        for (int k = 0; k < LIST_LEVELS; k++)
+        {
+            /* a level this list does not have is written like Word's own lists have it */
+            int kind = lists.defs[l].lv[k].kind, label = lists.defs[l].lv[k].label, start = lists.defs[l].lv[k].start;
+            int left = lists.defs[l].lv[k].left, first = lists.defs[l].lv[k].first;
+            char text[16];
+            if (!kind) { kind = lists.defs[l].lv[0].kind == LS_BULLET ? LS_BULLET : LS_DECIMAL; label = LT_PERIOD; start = 1; left = 720 * (k + 1); first = -360; }
+            snprintf(text, sizeof(text), "%s%%%d%s", label == LT_PARENS ? "(" : "", k + 1, label == LT_PERIOD ? "." : label == LT_PLAIN ? "" : ")");
+            buf_printf(&num, "<w:lvl w:ilvl=\"%d\"><w:start w:val=\"%d\"/><w:numFmt w:val=\"%s\"/><w:lvlText w:val=\"%s\"/>"
+                             "<w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"%d\" w:%s=\"%d\"/></w:pPr>%s</w:lvl>",
+                       k, kind == LS_BULLET ? 1 : start, NUMFMT[kind],
+                       kind != LS_BULLET ? text : k % 3 == 1 ? "o" : k % 3 == 2 ? "\xEF\x82\xA7" : "\xEF\x82\xB7",
+                       left, first < 0 ? "hanging" : "firstLine", abs(first),
+                       kind != LS_BULLET ? "" : k % 3 == 1 ? "<w:rPr><w:rFonts w:ascii=\"Courier New\" w:hAnsi=\"Courier New\" w:cs=\"Courier New\" w:hint=\"default\"/></w:rPr>" :
+                       k % 3 == 2 ? "<w:rPr><w:rFonts w:ascii=\"Wingdings\" w:hAnsi=\"Wingdings\" w:hint=\"default\"/></w:rPr>" :
+                       "<w:rPr><w:rFonts w:ascii=\"Symbol\" w:hAnsi=\"Symbol\" w:hint=\"default\"/></w:rPr>");
+        }
+        buf_str(&num, "</w:abstractNum>");
+    }
+    for (int l = 0; l < lists.ndefs; l++)
+        buf_printf(&num, "<w:num w:numId=\"%d\"><w:abstractNumId w:val=\"%d\"/></w:num>", l + 1, l + 1);
+    lists_free(&lists);
     buf_str(&num, "</w:numbering>");
 
     buf_str(&rels, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"

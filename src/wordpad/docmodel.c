@@ -194,6 +194,7 @@ typedef struct {
     /* the picture being read */
     Buf pict; int pict_type, picw, pich, goalw, goalh, scalex, scaley, pict_hi, pict_half;
     int pn_list;                /* list style named by the current \pn group */
+    int pn_start, pn_before, pn_after, pn_dest;     /* its first number, the characters around the number */
 } Rtf;
 
 /* the paragraph being filled is always the last one; \par starts another */
@@ -348,7 +349,7 @@ static void control(Rtf *r, const char *w, int has, int v, BOOL star)
     if (!strcmp(w, "pict")) { s->dest = RD_PICT; r->pict_type = 0; r->picw = r->pich = r->goalw = r->goalh = 0;
                               r->scalex = r->scaley = 100; r->pict_half = 0; memset(&r->pict, 0, sizeof(r->pict)); return; }
     if (!strcmp(w, "shppict")) return;                                  /* its \pict is the picture */
-    if (!strcmp(w, "pn")) { s->dest = RD_PN; r->pn_list = 0; return; }
+    if (!strcmp(w, "pn")) { s->dest = RD_PN; r->pn_list = 0; r->pn_start = 1; r->pn_before = r->pn_after = r->pn_dest = 0; return; }
     if (!strcmp(w, "fldinst")) { s->dest = RD_FIELDINST; return; }
     if (!strcmp(w, "fldrslt") || !strcmp(w, "field")) return;           /* the result is the text */
     if (!strcmp(w, "stylesheet") || !strcmp(w, "info") || !strcmp(w, "pntext") || !strcmp(w, "nonshppict") ||
@@ -371,6 +372,8 @@ static void control(Rtf *r, const char *w, int has, int v, BOOL star)
         else if (!strcmp(w, "pnlcrm")) r->pn_list = LS_LROMAN;
         else if (!strcmp(w, "pnucrm")) r->pn_list = LS_UROMAN;
         else if (!strcmp(w, "pnlvlbody") && !r->pn_list) r->pn_list = LS_DECIMAL;
+        else if (!strcmp(w, "pnstart") && has) r->pn_start = v;
+        else if (!strcmp(w, "pntxtb") || !strcmp(w, "pntxta")) r->pn_dest = w[5];
         r->cur.list = r->pn_list;
         return;
     }
@@ -493,8 +496,9 @@ static void control(Rtf *r, const char *w, int has, int v, BOOL star)
     if (!strcmp(w, "fi")) { r->cur.first = v; return; }
     if (!strcmp(w, "sb")) { r->cur.before = v; return; }
     if (!strcmp(w, "sa")) { r->cur.after = v; return; }
-    if (!strcmp(w, "sl")) { r->cur.line = v ? abs(v) : 240; return; }
-    if (!strcmp(w, "slmult")) { if (!v && r->cur.line) r->cur.line = -r->cur.line; return; }   /* negative: exact twips */
+    /* \sl is twips, at least so many or (negative) exactly; with \slmult1 after it 240ths of a line */
+    if (!strcmp(w, "sl")) { r->cur.atleast = v > 0; r->cur.line = v ? -abs(v) : 240; return; }
+    if (!strcmp(w, "slmult")) { if (v) { r->cur.line = abs(r->cur.line); r->cur.atleast = 0; } return; }
     if (!strcmp(w, "tx")) { if (r->cur.ntabs < 32) r->cur.tabs[r->cur.ntabs++] = v; return; }
 }
 
@@ -513,6 +517,60 @@ static void end_group(Rtf *r)
     }
     if (s->dest == RD_PICT && (r->depth == 0 || r->st[r->depth - 1].dest != RD_PICT)) pict_done(r);
     if (r->depth > 0) r->depth--;
+}
+
+static BOOL same_label(const Para *a, const Para *b)
+{
+    return a->list == b->list && (a->list == LS_BULLET || a->label == b->label);
+}
+
+/* what an RTF file has that RichEdit does not keep, and its page. RichEdit reads the file itself, so this only looks
+ * at the words. */
+void rtf_look(const char *rtf, size_t len, Doc *d)
+{
+    static const char *const gone[] = { "header", "headerl", "headerr", "headerf", "footer", "footerl", "footerr", "footerf", "footnote", "annotation",
+        "object", "shp", "do", "sect", "page", "pagebb", "column", "listtext", "clmgf", "clmrg", "clvmgf", "clvmrg", "caps", "scaps", "outl", "shad", "embo",
+        "impr", "v", "striked", "uld", "uldb", "ulw", "uldash", "uldashd", "uldashdd", "ulth", "ulwave", "ulhair", "revised", "deleted", "brdrt", "brdrb",
+        "brdrl", "brdrr", "box", "shading", "cbpat", "clcbpat", "tqr", "tqc", "tqdec", "tqdc", "tldot", "tlhyph", "tlul", "tlth", "tleq", "posx", "posy", "posxr", "absw",
+        "expnd", "expndtw", "charscalex", "rtlpar", "fldinst", "nestrow", "s", NULL };
+    int w = 12240, h = 15840, ml = 1800, mr = 1800, mt = 1440, mb = 1440, cols = 1, depth = 0, skip = 0;
+    BOOL page = FALSE;
+    for (size_t i = 0; i < len; )
+    {
+        char word[32];
+        int k = 0, v = 1;
+        BOOL has = FALSE;
+        if (rtf[i] == '{') depth++;
+        else if (rtf[i] == '}') { if (skip && depth == skip) skip = 0; depth--; }
+        if (rtf[i++] != '\\' || i >= len) continue;
+        if (!isalpha((unsigned char)rtf[i])) { i++; continue; }
+        while (i < len && isalpha((unsigned char)rtf[i])) { if (k < 31) word[k++] = rtf[i]; i++; }
+        word[k] = 0;
+        if (i < len && (isdigit((unsigned char)rtf[i]) || (rtf[i] == '-' && i + 1 < len && isdigit((unsigned char)rtf[i + 1]))))
+        {
+            has = TRUE;
+            v = atoi(rtf + i);
+            for (i++; i < len && isdigit((unsigned char)rtf[i]); i++) ;
+        }
+        if (skip) continue;
+        if (!strcmp(word, "bin") && has && v > 0) { i += min((size_t)v, len - i); continue; }
+        /* definitions, not what the text has */
+        if (!strcmp(word, "stylesheet") || !strcmp(word, "listtable") || !strcmp(word, "listoverridetable") || !strcmp(word, "info") ||
+            !strcmp(word, "themedata") || !strcmp(word, "latentstyles") || !strcmp(word, "defpap") || !strcmp(word, "defchp") || !strcmp(word, "pict") ||
+            !strcmp(word, "fonttbl") || !strcmp(word, "colortbl") || !strcmp(word, "pnseclvl")) { skip = depth; continue; }
+        if (!strcmp(word, "paperw")) { w = v; page = TRUE; }
+        else if (!strcmp(word, "paperh")) { h = v; page = TRUE; }
+        else if (!strcmp(word, "margl")) { ml = v; page = TRUE; }
+        else if (!strcmp(word, "margr")) { mr = v; page = TRUE; }
+        else if (!strcmp(word, "margt")) { mt = abs(v); page = TRUE; }
+        else if (!strcmp(word, "margb")) { mb = abs(v); page = TRUE; }
+        else if (!strcmp(word, "cols")) cols = v;
+        else if (!d->lost && (!has || v))
+            for (k = 0; gone[k]; k++)
+                if (!strcmp(gone[k], word)) { if (strcmp(word, "s") || v > 0) d->lost = 1; break; }
+    }
+    if (cols > 1) d->lost = 1;
+    if (page && w >= 1440 && h >= 1440 && w <= 44640 && h <= 44640) { d->pagew = w; d->pageh = h; SetRect(&d->margins, ml, mt, mr, mb); }
 }
 
 BOOL doc_from_rtf(Doc *d, const char *rtf, size_t len)
@@ -540,7 +598,23 @@ BOOL doc_from_rtf(Doc *d, const char *rtf, size_t len)
             if (s->dest == RD_FONTTBL) r->fontname.n = 0;
             continue;
         }
-        if (c == '}') { end_group(r); continue; }
+        if (c == '}')
+        {
+            if (s->dest == RD_PN && (r->depth == 0 || r->st[r->depth - 1].dest != RD_PN))
+            {
+                r->cur.label = r->pn_after == '.' ? LT_PERIOD : r->pn_after == ')' ? (r->pn_before == '(' ? LT_PARENS : LT_PAREN) :
+                               r->pn_after || r->pn_before ? LT_PERIOD : LT_PLAIN;
+                r->cur.num = r->pn_start;       /* the first of its list; doc_from_rtf() counts on at the end */
+            }
+            end_group(r);
+            continue;
+        }
+        if (s->dest == RD_PN && c != '\\' && (unsigned char)c > ' ' && r->pn_dest)
+        {
+            if (r->pn_dest == 'b') r->pn_before = c; else r->pn_after = c;
+            r->pn_dest = 0;
+            continue;
+        }
         if (c == '\\')
         {
             char w[32];
@@ -658,6 +732,16 @@ BOOL doc_from_rtf(Doc *d, const char *rtf, size_t len)
         }
     }
     if (r->row_first >= 0) end_row(r);
+    /* every list paragraph has its list's first number so far: count as RichEdit does */
+    for (int i = 0, first = 0; i < d->n; i++)
+    {
+        Para *p = &d->p[i];
+        BOOL next = i && p->list && same_label(p, p - 1) && p->row == p[-1].row && p->num == first;
+        if (!p->list) continue;
+        first = p->num;
+        if (next) p->num = p[-1].num + 1;
+        p->has_num = 1;
+    }
     /* a last paragraph with nothing in it is the end of the text */
     if (d->n && !d->p[d->n - 1].nruns && d->n > 1)
     {
@@ -716,12 +800,79 @@ static void rtf_hex(Buf *b, const BYTE *p, DWORD n)
 }
 
 /* the label of a numbered paragraph: 1. b. IV. */
-static void list_label(int kind, int num, char *out, size_t cch)
+/* p's number is the one after b's, the paragraph before, and RichEdit counts so too */
+static BOOL follows(const Para *p, const Para *b)
+{
+    return b && b->list && same_label(p, b) && p->row == b->row && p->num == b->num + 1;
+}
+
+/* the numbers of the list paragraphs that do not say theirs: one more than the one before, or the first */
+void doc_number(Doc *d)
+{
+    int start = 0;
+    for (int i = 0; i < d->n; i++)
+    {
+        Para *p = &d->p[i], *b = i ? p - 1 : NULL;
+        if (!p->list) continue;
+        if (!p->has_num) p->num = b && b->list && same_label(p, b) ? b->num + 1 : 1;
+        p->has_num = 1;
+        if (follows(p, b)) continue;
+        /* a list right after one of the same kind with the same first number: RichEdit makes them one */
+        if (b && b->list && same_label(p, b) && p->row == b->row && p->num == start && p->list != LS_BULLET) d->lost = 1;
+        start = p->num;
+    }
+}
+
+/* RichEdit knows a paragraph's indent, the kind of its number and the number, but neither lists nor levels, which
+ * .docx and .odt are written in. A deeper indent is the next level; a number that does not follow its level's last
+ * one starts another list. (Everything was on the first level, and began at 1 again.) */
+void doc_lists(const Doc *d, Lists *l)
+{
+    int left[LIST_LEVELS], cnt[LIST_LEVELS] = { 0 }, seen[LIST_LEVELS] = { 0 }, n = 0;
+    memset(l, 0, sizeof(*l));
+    l->list = malloc((d->n + 1) * sizeof(int));
+    l->level = calloc(d->n + 1, sizeof(int));
+    for (int i = 0; i < d->n; i++)
+    {
+        const Para *p = &d->p[i];
+        ListDef *def = l->ndefs ? &l->defs[l->ndefs - 1] : NULL;
+        int lv;
+        l->list[i] = -1;
+        if (!p->list) continue;
+        while (n && left[n - 1] > p->left) n--;
+#ifdef SG_MUTANT_LIST_FLAT
+        n = 0;
+#endif
+        if (n < LIST_LEVELS && (!n || left[n - 1] < p->left)) { seen[n] = 0; left[n++] = p->left; }
+        lv = n - 1;
+        if (!def || (def->lv[lv].kind && (def->lv[lv].kind != p->list || (p->list != LS_BULLET &&
+                     (def->lv[lv].label != p->label || p->num != (seen[lv] ? cnt[lv] + 1 : def->lv[lv].start))))))
+        {
+            l->defs = realloc(l->defs, (l->ndefs + 1) * sizeof(ListDef));
+            def = &l->defs[l->ndefs++];
+            memset(def, 0, sizeof(*def));
+            memset(seen, 0, sizeof(seen));
+        }
+        if (!def->lv[lv].kind)
+        {
+            def->lv[lv].kind = p->list; def->lv[lv].label = p->label; def->lv[lv].start = p->num;
+            def->lv[lv].left = p->left; def->lv[lv].first = p->first;
+        }
+        cnt[lv] = p->num; seen[lv] = 1;
+        for (int k = lv + 1; k < LIST_LEVELS; k++) seen[k] = 0;
+        l->list[i] = l->ndefs - 1;
+        l->level[i] = lv;
+    }
+}
+
+void lists_free(Lists *l) { free(l->defs); free(l->list); free(l->level); memset(l, 0, sizeof(*l)); }
+
+static void list_label(int kind, int style, int num, char *out, size_t cch)
 {
     char digits[32] = "";
     int n = 0;
 
-    if (kind == LS_LALPHA || kind == LS_UALPHA)
+    if ((kind == LS_LALPHA || kind == LS_UALPHA) && num > 0)
     {
         /* a ... z, aa, bb ... as Word counts */
         int reps = (num - 1) / 26 + 1;
@@ -737,12 +888,12 @@ static void list_label(int kind, int num, char *out, size_t cch)
             for (; num >= rom[i].v; num -= rom[i].v) strcat(digits, kind == LS_LROMAN ? rom[i].l : rom[i].u);
     }
     else snprintf(digits, sizeof(digits), "%d", num);
-    snprintf(out, cch, "%s.", digits);
+    snprintf(out, cch, "%s%s%s", style == LT_PARENS ? "(" : "", digits, style == LT_PERIOD ? "." : style == LT_PLAIN ? "" : ")");
 }
 
 char *doc_to_rtf(const Doc *d, size_t *len)
 {
-    int num = 0;
+    int start = 0;
     WCHAR (*fonts)[64] = calloc(256, sizeof(*fonts));
     COLORREF cols[256];
     int nf = 0, nc = 1;
@@ -778,7 +929,7 @@ char *doc_to_rtf(const Doc *d, size_t *len)
         if (p->before) buf_printf(&body, "\\sb%d", p->before);
         if (p->after) buf_printf(&body, "\\sa%d", p->after);
         if (p->line > 0 && p->line != 240) buf_printf(&body, "\\sl%d\\slmult1", p->line);
-        else if (p->line < 0) buf_printf(&body, "\\sl%d\\slmult0", p->line);
+        else if (p->line < 0) buf_printf(&body, "\\sl%d\\slmult0", p->atleast ? -p->line : p->line);
         for (int t = 0; t < p->ntabs; t++) buf_printf(&body, "\\tx%d", p->tabs[t]);
         if (p->list > 0 && p->list <= LS_UROMAN)
         {
@@ -786,15 +937,25 @@ char *doc_to_rtf(const Doc *d, size_t *len)
             /* RichEdit makes a paragraph a list's only where its label is given (\pntext), as Windows' does and
              * Wine's since 12: without it a list opened from .docx, .odt or .doc was gone, also from the saved file */
             char label[40];
-            num = i && d->p[i - 1].list == p->list ? num + 1 : 1;
-            list_label(p->list, num, label, sizeof(label));
+            list_label(p->list, p->label, p->num, label, sizeof(label));
             if (p->list == LS_BULLET) buf_printf(&body, "{\\pntext\\f%d\\'b7\\tab}", sym);
             else buf_printf(&body, "{\\pntext\\f0 %s\\tab}", label);
 #endif
             if (p->list == LS_BULLET)
-                buf_printf(&body, "{\\*\\pn%s\\pnf%d\\pnindent360{\\pntxtb\\'b7}}", pnkind[p->list], sym);
+                buf_printf(&body, "{\\*\\pn%s\\pnf%d\\pnindent%d{\\pntxtb\\'b7}}", pnkind[p->list], sym, p->first < 0 ? -p->first : 360);
             else
-                buf_printf(&body, "{\\*\\pn%s\\pnindent360\\pnstart1{\\pntxta.}}", pnkind[p->list]);
+            {
+                /* RichEdit counts on from the paragraph before when kind, label and first number are the same;
+                 * what does not follow it says its own number (an outer list after an inner one, "7." after text) */
+                const Para *b = i ? p - 1 : NULL;
+                if (!follows(p, b)) start = p->num;
+#ifdef SG_MUTANT_LIST_START_ONE
+                start = 1;
+#endif
+                buf_printf(&body, "{\\*\\pn%s\\pnindent%d\\pnstart%d%s%s}", pnkind[p->list], p->first < 0 ? -p->first : 360, start,
+                           p->label == LT_PARENS ? "{\\pntxtb(}" : "",
+                           p->label == LT_PERIOD ? "{\\pntxta.}" : p->label == LT_PLAIN ? "" : "{\\pntxta)}");
+            }
             if (!p->first && !p->left) buf_str(&body, "\\fi-360\\li720");
         }
         /* no space here: after a list's "}" it is text (each list item got a space in front, at every opening) */

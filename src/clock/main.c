@@ -660,22 +660,27 @@ static void circle_button(HDC dc, RECT r, BOOL accent, BOOL hot, const WCHAR *g)
 }
 
 /* a time zone by its key. Listing them all takes half a second (each one's names come out of a resource file), and
- * every city's time was looked up so at every drawing: with a few cities the window hardly answered. Looked up once. */
+ * every city's time was looked up so at every drawing: with a few cities the window hardly answered. Looked up once,
+ * a key that is no zone (any more) too. For as long as the program runs: new time zone data come with an update. */
 static BOOL find_zone(const WCHAR *key, DYNAMIC_TIME_ZONE_INFORMATION *out)
 {
-    static DYNAMIC_TIME_ZONE_INFORMATION known[32];
+    static struct { WCHAR key[128]; BOOL found; DYNAMIC_TIME_ZONE_INFORMATION dtz; } known[32];
     static int count;
-    int k;
+    BOOL found = FALSE;
     DWORD i;
 #ifndef SG_MUTANT_ZONES_EVERY_TIME
-    for (k = 0; k < count; k++) if (!lstrcmpiW(known[k].TimeZoneKeyName, key)) { *out = known[k]; return TRUE; }
+    for (int k = 0; k < count; k++) if (!lstrcmpiW(known[k].key, key)) { *out = known[k].dtz; return known[k].found; }
 #endif
-    for (i = 0; !EnumDynamicTimeZoneInformation(i, out); i++) {
-        if (lstrcmpiW(out->TimeZoneKeyName, key)) continue;
-        if (count < (int)ARRAYSIZE(known)) known[count++] = *out;
-        return TRUE;
+    for (i = 0; !found && !EnumDynamicTimeZoneInformation(i, out); i++) found = !lstrcmpiW(out->TimeZoneKeyName, key);
+#ifdef SG_MUTANT_ZONE_MISS_FORGOTTEN
+    if (!found) return FALSE;
+#endif
+    if (count < (int)ARRAYSIZE(known)) {
+        lstrcpynW(known[count].key, key, ARRAYSIZE(known[count].key));
+        known[count].found = found;
+        known[count++].dtz = *out;
     }
-    return FALSE;
+    return found;
 }
 
 /* the world clock: a zone's time now */

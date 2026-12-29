@@ -20,6 +20,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 #include "wordpad.h"
+#include "../sg-smooth.h"
 #include "resource.h"
 #include "../sg-dpi.h"
 
@@ -74,6 +75,19 @@ static void opt_set(const WCHAR *name, DWORD v)
     }
 }
 
+/* the page new documents have; an opened one has its own */
+static struct { int w, h; RECT m; } own_page;
+
+void page_settled(void) { own_page.w = g_pagew; own_page.h = g_pageh; own_page.m = g_margins; }
+
+static void use_page(const Doc *d)
+{
+    if (d && d->pagew) { g_pagew = d->pagew; g_pageh = d->pageh; g_margins = d->margins; }
+    else { g_pagew = own_page.w; g_pageh = own_page.h; g_margins = own_page.m; }
+    if (g_margins.left < 0 || g_margins.right < 0 || g_pagew - g_margins.left - g_margins.right < 720) { g_margins.left = own_page.m.left; g_margins.right = own_page.m.right; }
+    if (g_margins.top < 0 || g_margins.bottom < 0 || g_pageh - g_margins.top - g_margins.bottom < 720) { g_margins.top = own_page.m.top; g_margins.bottom = own_page.m.bottom; }
+}
+
 static void save_settings(void)
 {
     WINDOWPLACEMENT wp = { sizeof(wp) };
@@ -81,12 +95,12 @@ static void save_settings(void)
     opt_set(L"ShowStatusBar", g_statusbar_on);
     opt_set(L"Wrap", g_wrap);
     opt_set(L"Units", g_units);
-    opt_set(L"PageWidth", g_pagew);
-    opt_set(L"PageHeight", g_pageh);
-    opt_set(L"MarginLeft", g_margins.left);
-    opt_set(L"MarginTop", g_margins.top);
-    opt_set(L"MarginRight", g_margins.right);
-    opt_set(L"MarginBottom", g_margins.bottom);
+    opt_set(L"PageWidth", own_page.w);
+    opt_set(L"PageHeight", own_page.h);
+    opt_set(L"MarginLeft", own_page.m.left);
+    opt_set(L"MarginTop", own_page.m.top);
+    opt_set(L"MarginRight", own_page.m.right);
+    opt_set(L"MarginBottom", own_page.m.bottom);
     opt_set(L"PrintPageNumbers", g_page_numbers);
     {
         HKEY k;
@@ -130,6 +144,7 @@ static void load_settings(void)
     }
     if (g_pagew < 1440 || g_pagew > 44640) g_pagew = 12240;
     if (g_pageh < 1440 || g_pageh > 44640) g_pageh = 15840;
+    page_settled();
 }
 
 /* ---------------------------------------------------------------- helpers */
@@ -279,6 +294,112 @@ static void dump_pf(FILE *f)
     fputc('\n', f);
 }
 
+/* ---------------------------------------------------------------- the warning bar */
+
+/* Under the ribbon, as Windows' WordPad has it, before anything is saved: the file has something this program cannot
+ * hold. It goes with its cross, and with the document. */
+static const WCHAR WARN_TEXT[] = L"WordPad can't show all of this document's formatting; saving may lose it.";
+static HWND g_warn;
+static BOOL g_warned, g_warn_hot;
+
+static RECT warning_close(void)
+{
+    RECT r;
+    GetClientRect(g_warn, &r);
+    r.left = r.right - S(32);
+    r.bottom = min(r.bottom, S(30));
+    return r;
+}
+
+static int warning_height(int width)
+{
+    RECT r = { 0, 0, max(S(60), width - S(12 + 24 + 32)), 0 };
+    HDC dc = GetDC(g_main);
+    HGDIOBJ o = SelectObject(dc, g_font);
+    DrawTextW(dc, WARN_TEXT, -1, &r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    SelectObject(dc, o);
+    ReleaseDC(g_main, dc);
+    return max(S(30), r.bottom + S(14));
+}
+
+static void show_warning(BOOL on)
+{
+#ifdef SG_MUTANT_NO_WARNING
+    on = FALSE;
+#endif
+    if (g_warned == (on != 0)) return;
+    g_warned = on != 0;
+    layout();
+}
+
+static LRESULT CALLBACK warn_proc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    switch (m)
+    {
+    case WM_PAINT:
+    {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(h, &ps);
+        RECT rc, r, x = warning_close();
+        HBRUSH b = CreateSolidBrush(RGB(255, 244, 206));
+        HPEN p;
+        HGDIOBJ op, of;
+        POINT t[3];
+        int cx = (x.left + x.right) / 2, cy = (x.top + x.bottom) / 2, d = S(4);
+        GetClientRect(h, &rc);
+        FillRect(dc, &rc, b); DeleteObject(b);
+        r = rc; r.top = r.bottom - 1;
+        b = CreateSolidBrush(RGB(228, 206, 140)); FillRect(dc, &r, b); DeleteObject(b);
+        /* the sign */
+        t[0].x = S(19); t[0].y = S(8); t[1].x = S(27); t[1].y = S(22); t[2].x = S(11); t[2].y = S(22);
+        b = CreateSolidBrush(RGB(244, 186, 40)); p = CreatePen(PS_SOLID, 1, RGB(176, 124, 0));
+        op = SelectObject(dc, p); of = SelectObject(dc, b);
+        sg_polygon(dc, t, 3);
+        SelectObject(dc, of); SelectObject(dc, op); DeleteObject(b); DeleteObject(p);
+        b = CreateSolidBrush(RGB(60, 44, 0));
+        SetRect(&r, S(19) - max(1, S(1)) / 2, S(13), S(19) - max(1, S(1)) / 2 + max(1, S(1)), S(18)); FillRect(dc, &r, b);
+        r.top = S(19); r.bottom = r.top + max(1, S(1)); FillRect(dc, &r, b); DeleteObject(b);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(40, 32, 0));
+        of = SelectObject(dc, g_font);
+        SetRect(&r, S(36), S(7), max(S(96), rc.right - S(32)), rc.bottom);
+        DrawTextW(dc, WARN_TEXT, -1, &r, DT_WORDBREAK | DT_NOPREFIX);
+        SelectObject(dc, of);
+        if (g_warn_hot) { b = CreateSolidBrush(RGB(240, 220, 160)); r = x; r.bottom = min(r.bottom, rc.bottom - 1); FillRect(dc, &r, b); DeleteObject(b); }
+        p = CreatePen(PS_SOLID, max(1, S(1)), RGB(70, 60, 30));
+        op = SelectObject(dc, p);
+        MoveToEx(dc, cx - d, cy - d, NULL); LineTo(dc, cx + d + 1, cy + d + 1);
+        MoveToEx(dc, cx + d, cy - d, NULL); LineTo(dc, cx - d - 1, cy + d + 1);
+        SelectObject(dc, op); DeleteObject(p);
+        EndPaint(h, &ps);
+        return 0;
+    }
+    case WM_MOUSEMOVE:
+    {
+        POINT pt = { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
+        RECT x = warning_close();
+        TRACKMOUSEEVENT te = { sizeof(te), TME_LEAVE, h, 0 };
+        if (PtInRect(&x, pt) != g_warn_hot) { g_warn_hot = !g_warn_hot; InvalidateRect(h, NULL, FALSE); }
+        TrackMouseEvent(&te);
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        g_warn_hot = FALSE;
+        InvalidateRect(h, NULL, FALSE);
+        return 0;
+    case WM_LBUTTONUP:
+    {
+        POINT pt = { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
+        RECT x = warning_close();
+        if (PtInRect(&x, pt)) { g_warn_hot = FALSE; show_warning(FALSE); SetFocus(g_edit); }
+        return 0;
+    }
+    case WM_ERASEBKGND:
+        return 1;
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
 void write_dump(void)
 {
     FILE *f;
@@ -330,6 +451,15 @@ void write_dump(void)
     ribbon_dump(f);
     ruler_dump(f);
     status_dump(f);
+    fprintf(f, "warning %d\n", g_warned);
+    fprintf(f, "page %d %d %ld %ld %ld %ld\n", g_pagew, g_pageh, g_margins.left, g_margins.top, g_margins.right, g_margins.bottom);
+    if (g_warned && g_warn)
+    {
+        RECT x = warning_close();
+        POINT c = { (x.left + x.right) / 2, (x.top + x.bottom) / 2 };
+        ClientToScreen(g_warn, &c);
+        fprintf(f, "warnclose %ld %ld\n", c.x, c.y);
+    }
     {
         extern void preview_dump(FILE *f);
         preview_dump(f);
@@ -497,6 +627,9 @@ static void new_document(void)
     SendMessageW(g_edit, EM_SETMODIFY, FALSE, 0);
     g_path[0] = 0;
     g_format = FMT_RTF;
+    use_page(NULL);
+    apply_wrap();
+    show_warning(FALSE);
     update_title();
     refresh_state();
 }
@@ -549,10 +682,12 @@ static WCHAR *text_to_wide(const BYTE *p, size_t n)
     }
 }
 
-static BOOL load_doc(const Doc *d)
+static BOOL load_doc(Doc *d)
 {
     size_t n;
-    char *rtf = doc_to_rtf(d, &n);
+    char *rtf;
+    doc_number(d);
+    rtf = doc_to_rtf(d, &n);
     if (!rtf) return FALSE;
     SetWindowTextW(g_edit, L"");
     set_default_format(FALSE);
@@ -568,7 +703,9 @@ BOOL open_file(const WCHAR *path)
     WCHAR err[256] = L"", full[MAX_PATH];
     int fmt;
     BOOL ok = TRUE;
+    Doc about;              /* what the file has beside its text: its page, and whether something of it is lost here */
 
+    doc_init(&about);
     if (!p)
     {
         WCHAR m[MAX_PATH + 64];
@@ -583,6 +720,7 @@ BOOL open_file(const WCHAR *path)
         SetWindowTextW(g_edit, L"");
         set_default_format(FALSE);
         stream_in(p, n, SF_RTF);
+        rtf_look((const char *)p, n, &about);
     }
     else if (fmt == FMT_DOCX || fmt == FMT_ODT || fmt == FMT_DOC)
     {
@@ -591,6 +729,7 @@ BOOL open_file(const WCHAR *path)
         ok = fmt == FMT_DOCX ? docx_read(path, &d, err, ARRAYSIZE(err)) :
              fmt == FMT_ODT ? odt_read(path, &d, err, ARRAYSIZE(err)) : doc97_read(path, &d, err, ARRAYSIZE(err));
         if (ok) ok = load_doc(&d);
+        about.lost = d.lost; about.pagew = d.pagew; about.pageh = d.pageh; about.margins = d.margins;
         doc_free(&d);
     }
     else
@@ -616,6 +755,9 @@ BOOL open_file(const WCHAR *path)
     if (!GetFullPathNameW(path, MAX_PATH, full, NULL)) lstrcpynW(full, path, MAX_PATH);
     lstrcpynW(g_path, full, MAX_PATH);
     g_format = fmt;
+    use_page(&about);
+    apply_wrap();
+    show_warning(about.lost);
     SendMessageW(g_edit, EM_SETSEL, 0, 0);
     SendMessageW(g_edit, EM_EMPTYUNDOBUFFER, 0, 0);
     SendMessageW(g_edit, EM_SETMODIFY, FALSE, 0);
@@ -634,8 +776,21 @@ static BOOL save_to(const WCHAR *path, int fmt)
 
     if (fmt == FMT_RTF)
     {
+        /* RichEdit writes the text; the page goes before its first paragraph */
+        Buf b = { 0 };
+        char *first;
         data = stream_out(SF_RTF, &n);
-        ok = write_file(path, data, n);
+        first = strstr(data, "\\pard");
+        if (first)
+        {
+            buf_add(&b, data, first - data);
+            buf_printf(&b, "\\paperw%d\\paperh%d\\margl%ld\\margr%ld\\margt%ld\\margb%ld\r\n", g_pagew, g_pageh, g_margins.left, g_margins.right,
+                       g_margins.top, g_margins.bottom);
+            buf_add(&b, first, n - (first - data));
+            ok = write_file(path, b.p, b.n);
+        }
+        else ok = write_file(path, data, n);
+        free(b.p);
         free(data);
     }
     else if (fmt == FMT_DOCX || fmt == FMT_ODT)
@@ -678,6 +833,7 @@ static BOOL save_to(const WCHAR *path, int fmt)
     }
     lstrcpynW(g_path, path, MAX_PATH);
     g_format = fmt;
+    show_warning(FALSE);        /* the file is now what is shown */
     SendMessageW(g_edit, EM_SETMODIFY, FALSE, 0);
     SHAddToRecentDocs(SHARD_PATHW, g_path);
     update_title();
@@ -1221,6 +1377,13 @@ void layout(void)
     lh = g_ruler_on ? ruler_height() : 0;
     sh = g_statusbar_on ? status_height() : 0;
     MoveWindow(g_ribbon, 0, y, rc.right, rh, TRUE); y += rh;
+    if (g_warn && g_warned)
+    {
+        int bh = warning_height(rc.right);
+        MoveWindow(g_warn, 0, y, rc.right, bh, TRUE); y += bh;
+        InvalidateRect(g_warn, NULL, FALSE);
+    }
+    if (g_warn) ShowWindow(g_warn, g_warned ? SW_SHOWNA : SW_HIDE);
     ShowWindow(g_ruler, g_ruler_on ? SW_SHOWNA : SW_HIDE);
     if (lh) { MoveWindow(g_ruler, 0, y, rc.right, lh, TRUE); y += lh; }
     MoveWindow(g_edit, 0, y, rc.right, max(0, rc.bottom - y - sh), TRUE);
@@ -1457,6 +1620,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmd, int show)
     wc.lpfnWndProc = status_proc; wc.lpszClassName = L"SgWordPadStatus";
     RegisterClassExW(&wc);
 
+    wc.lpfnWndProc = warn_proc; wc.lpszClassName = L"SgWordPadWarning";
+    RegisterClassExW(&wc);
+
     if (!RegGetValueW(HKEY_CURRENT_USER, OPTS, L"FrameRect", RRF_RT_REG_BINARY, NULL, &fr, &sz) && sz == sizeof(fr)
         && fr.right - fr.left >= 400 && fr.bottom - fr.top >= 300)
     { x = fr.left; y = fr.top; w = fr.right - fr.left; h = fr.bottom - fr.top; }
@@ -1467,6 +1633,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmd, int show)
     g_ribbon = CreateWindowExW(0, L"SgWordPadRibbon", NULL, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 0, 0, g_main, NULL, inst, NULL);
     g_ruler = CreateWindowExW(0, L"SgWordPadRuler", NULL, WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, g_main, NULL, inst, NULL);
     g_status = CreateWindowExW(0, L"SgWordPadStatus", NULL, WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, g_main, NULL, inst, NULL);
+    g_warn = CreateWindowExW(0, L"SgWordPadWarning", WARN_TEXT, WS_CHILD, 0, 0, 0, 0, g_main, NULL, inst, NULL);
     g_edit = CreateWindowExW(0, MSFTEDIT_CLASS, NULL,
                              WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_NOHIDESEL |
                              ES_WANTRETURN | ES_SELECTIONBAR, 0, 0, 0, 0, g_main, (HMENU)1, inst, NULL);

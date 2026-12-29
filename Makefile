@@ -726,6 +726,7 @@ test-notify: build
 	@sh test/compat-check.sh
 	@sh test/linuxicon-check.sh
 	@sh test/wordpad-check.sh
+	@sh test/wordpad-keep-check.sh
 	@sh test/fontview-check.sh
 	@sh test/magnify-check.sh
 	@sh test/narrator-check.sh

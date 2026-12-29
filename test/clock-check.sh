@@ -48,6 +48,8 @@ winexe=$(wine winepath -w "$T/sg-clock64.exe" 2>/dev/null | tr -d '\r')
 reg() { wine reg add "$@" /f >/dev/null 2>&1; }
 reg 'HKCU\Software\Wine\Explorer' /v Desktop /d shell
 reg 'HKCU\Software\Wine\Explorer\Desktops' /v shell /d 1024x768
+# started from here just after typing, not by the person: the foreground lock would keep it behind Notepad
+reg 'HKCU\Control Panel\Desktop' /v ForegroundLockTimeout /t REG_DWORD /d 0
 for f in "$HERE/theme/50-sg-colors.reg" "$HERE/theme/52-sg-fonts.reg"; do
     wine reg import "$(wine winepath -w "$f" | tr -d '\r')" >/dev/null 2>&1
 done
@@ -191,11 +193,22 @@ pgrep -f "^[A-Za-z]:.*${T##*/}.sg-clock64.exe" >/dev/null && pass "the program i
 
 # --- after a restart ---------------------------------------------------------------------------------------------
 wine taskkill /f /im sg-clock64.exe >/dev/null 2>&1; sleep 2; rm -f "$DUMP"
+# a city whose time zone is no longer there: looked for once, not at every drawing (half a second each time)
+CITIES=$(wine reg query 'HKCU\Software\Stained Glass\Clock' /v Cities 2>/dev/null | tr -d '\r' | sed -n 's/.*REG_MULTI_SZ *//p')
+wine reg add 'HKCU\Software\Stained Glass\Clock' /v Cities /t REG_MULTI_SZ /d "$CITIES\\0No Such Time|Old Town" /f >/dev/null 2>&1
 wine start ms-clock:alarm >/dev/null 2>&1
 wait_grep '^page alarm' 30 || fail "no restart"
 grep -q '^alarm [0-9]* .*: wake$' "$DUMP" && grep -q '^city [0-9]* .*: Tokyo$' "$DUMP" && grep -q '^timer [0-9]* total=3000 .*: tea$' "$DUMP" \
     && pass "the alarm, the city and the timer are kept" || fail "after a restart: $(grep '^alarm\|^city\|^timer' "$DUMP")"
 sleep 0.5; shot restart
+t0=$(date +%s%3N)
+for n in 1 2 3; do
+    set -- $(at 'btn pivot 1'); xdotool mousemove "$1" "$2" click 1; wait_grep '^page worldclock' 10
+    set -- $(at 'btn pivot 0'); xdotool mousemove "$1" "$2" click 1; wait_grep '^page alarm' 10
+done
+ms=$(( $(date +%s%3N) - t0 ))
+grep -q '^city [0-9]* .*: Old Town' "$DUMP" || fail "the city without a zone is not in the list: $(grep '^city' "$DUMP" | tr '\n' '|')"
+[ "$ms" -lt 5000 ] && pass "a city whose zone is gone does not hold the window up ($ms ms for six pages)" || fail "with a city whose zone is gone: $ms ms for six pages"
 
 [ $RC = 0 ] && echo "clock-check: PASS" || echo "clock-check: FAIL"
 exit $RC
