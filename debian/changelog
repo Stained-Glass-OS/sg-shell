@@ -1,3 +1,12 @@
+sg-shell (0.1.0-391) unstable; urgency=medium
+
+  * An "&" in a name is shown as one in the volume flyout (device and program
+    names), its device menu, Terminal's profile menu, a PDF form's choices and the
+    Defender and update notices; it was taken for a menu's mark (ledger i1877; the
+    shell's own places are wine-sg 8955's). New src/sg-menuname.h.
+
+ -- Stained Glass OS <ke7oxh@gmail.com>  Tue, 29 Dec 2026 01:43:17 -0800
+
 sg-shell (0.1.0-390) unstable; urgency=medium
 
   * WordPad keeps lists as they are (ledger i1868): every level of a .docx or .odt

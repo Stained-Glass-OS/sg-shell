@@ -48,6 +48,7 @@
 #include "sg-round.h"
 #include "sg-dpi.h"
 #include "sg-flyout.h"
+#include "sg-menuname.h"
 
 #define FLY_W 360
 #define FLY_H 112
@@ -396,7 +397,7 @@ static void fly_paint(HWND hwnd)
     else describe(buf, ARRAYSIZE(buf));
     buf[ARRAYSIZE(buf) - 1] = 0;
     r.left += S(8);
-    DrawTextW(mem, buf, -1, &r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    DrawTextW(mem, buf, -1, &r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
 
     /* the mute button: the speaker as it is */
     r = mute_rect();
@@ -482,7 +483,7 @@ static void choose_device(HWND hwnd)
     POINT p = { r.left, r.bottom };
     int i, cmd;
     for (i = 0; i < g_nsinks; i++)
-        AppendMenuW(m, MF_STRING | (i == g_cur ? MF_CHECKED : 0), i + 1, g_sinks[i].desc);
+        sg_append_name(m, MF_STRING | (i == g_cur ? MF_CHECKED : 0), i + 1, g_sinks[i].desc);
     ClientToScreen(hwnd, &p);
     cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, p.x, p.y, 0, hwnd, NULL);
     DestroyMenu(m);
@@ -918,7 +919,7 @@ static void mix_paint(HWND hwnd)
         if (col < 0) lstrcpynW(buf, d >= 0 ? g_mix.sinks[d].desc : (g_mix.ok ? L"No audio output device" : L"Not responding"), ARRAYSIZE(buf));
         else app_label(&g_mix.apps[col], buf, ARRAYSIZE(buf));
         SetRect(&t, r.left + S(4), r.top + S(28), r.right - S(4), r.top + S(72));
-        DrawTextW(mem, buf, -1, &t, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL);
+        DrawTextW(mem, buf, -1, &t, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX);
 
         /* the slider: a rail, filled from the bottom, and the thumb */
         t = mix_track(col);

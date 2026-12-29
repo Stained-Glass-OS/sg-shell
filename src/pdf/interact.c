@@ -30,6 +30,7 @@
 #include "pdf.h"
 #include "../sg-mode.h"
 #include "../sg-smooth.h"
+#include "../sg-menuname.h"
 
 #define WM_APP_COMMIT (WM_APP + 10)
 
@@ -614,7 +615,7 @@ static void click_field(int i)
         RECT r;
         for (s = opts ? wcstok_s(opts, L"\n", &ctx) : NULL; s && n < 128; s = wcstok_s(NULL, L"\n", &ctx)) {
             items[n] = s;
-            AppendMenuW(m, MF_STRING | (f->value && !wcscmp(f->value, s) ? MF_CHECKED : 0), n + 1, s);
+            sg_append_name(m, MF_STRING | (f->value && !wcscmp(f->value, s) ? MF_CHECKED : 0), n + 1, s);
             n++;
         }
         to_client(f->page, &f->box, &r);

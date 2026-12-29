@@ -313,7 +313,7 @@ static void paint(HWND hwnd)
     SelectObject(dc, g_font);
     SetTextColor(dc, sub);
     r.top = S(60); r.bottom = g_review.top - S(8);
-    DrawTextW(dc, g_body, -1, &r, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS);
+    DrawTextW(dc, g_body, -1, &r, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
 
     button(dc, &g_review, BUTTON_1, TRUE, g_hot == 1, dark);
     button(dc, &g_dismiss, BUTTON_2, FALSE, g_hot == 2, dark);

@@ -54,6 +54,7 @@
 #include "wtsettings.h"
 #include "../sg-envreload.h"
 #include "../sg-dpi.h"
+#include "../sg-menuname.h"
 
 #define MAX_TABS 32
 #define MAX_PANES 64
@@ -2068,7 +2069,7 @@ static void show_menu(void)
         if (g_profiles[i].hidden) continue;
         if (g_nmenu < 9) _snwprintf(label, ARRAYSIZE(label), L"%ls\tCtrl+Shift+%d", g_profiles[i].name, g_nmenu + 1);
         else lstrcpynW(label, g_profiles[i].name, ARRAYSIZE(label));
-        AppendMenuW(m, MF_STRING, M_PROFILE + i, label);
+        sg_append_name(m, MF_STRING, M_PROFILE + i, label);
         g_menu_items[g_nmenu++] = i;
     }
     g_menu_open = TRUE;
